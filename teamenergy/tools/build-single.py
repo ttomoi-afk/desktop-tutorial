@@ -62,5 +62,10 @@ body_class = re.search(r'<body([^>]*)>', html).group(1)
 if 'subpage' in body_class:
     css_fix = '<style>.header{mix-blend-mode:normal}</style>'
     body = css_fix + body
+# <body> を外すと class が消えるので、スクリプトで付け直す(例: 採用ページの配色は body.careers に掛かっている)
+classes = re.search(r'class="([^"]*)"', body_class)
+if classes and classes.group(1).split():
+    # 先に空の要素を1つ置く(これで必ず <body> ができてからスクリプトが走る)
+    body = '<span hidden></span><script>document.body.classList.add(' + ', '.join(json.dumps(c) for c in classes.group(1).split()) + ');</script>\n' + body
 out.write_text(head_clean + '\n' + body)
 print(out, f'{out.stat().st_size/1024/1024:.1f} MB')
