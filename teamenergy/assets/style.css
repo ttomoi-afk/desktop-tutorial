@@ -1163,3 +1163,54 @@ body.careers { --peach: #fbeade; --peach-deep: #f3cdb8; --cream: #fdf9f4; backgr
   .cr-entry-grid { grid-template-columns: 1fr; gap: 24px; }
   .cr-entry-btn { justify-content: space-between; }
 }
+
+/* ---------- 動きの追加(2026-12-01): スプリットテキスト / 読了バー / ホバーで浮く / シャイン / ケンバーンズ / ページ遷移 ----------
+   どれも控えめに。prefers-reduced-motion: reduce では動かさない(スプリットテキストは main.js 側で分割しない) */
+.sp-c { display: inline-block; overflow: hidden; vertical-align: top; padding: .12em 0; margin: -.12em 0; }
+.sp-c > span { display: inline-block; transform: translateY(110%); transition: transform .9s cubic-bezier(.2,.7,.15,1); }
+.is-split.is-in .sp-c > span { transform: none; }
+.read-bar { position: fixed; top: 0; left: 0; right: 0; height: 3px; background: var(--magma); transform: scaleX(0); transform-origin: 0 50%; z-index: 70; pointer-events: none; }
+.kenburns { overflow: hidden; }
+.cr-entry-btn { position: relative; overflow: hidden; }
+.cr-entry-btn::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 38%; background: linear-gradient(100deg, rgba(255,255,255,0), rgba(255,255,255,.4), rgba(255,255,255,0)); transform: translateX(-140%) skewX(-18deg); pointer-events: none; }
+@keyframes te-shine { 0%, 55% { transform: translateX(-140%) skewX(-18deg); } 100% { transform: translateX(420%) skewX(-18deg); } }
+@keyframes te-vt-out { to { opacity: 0; } }
+@keyframes te-vt-in { from { opacity: 0; transform: translateY(10px); } }
+@media (prefers-reduced-motion: no-preference) {
+  /* ケンバーンズ: 写真にゆっくり寄る */
+  .kenburns img { transition: transform 16s cubic-bezier(.2,.5,.3,1); }
+  .kenburns.is-in img { transform: scale(1.09); }
+  /* シャイン: 応募ボタンに光を走らせる */
+  .cr-entry-btn::before { animation: te-shine 4.8s ease-in-out infinite; }
+  /* ラインアニメーション: 採用ページの見出しの下線も描くように出す */
+  .fadein .cr-title::after { width: 0; transition: width 1s cubic-bezier(.2,.7,.15,1) .25s; }
+  .fadein.is-visible .cr-title::after { width: 44px; }
+  /* 順に出し終えた後は遅延なし */
+  .fadein.is-visible .stg.stg-done > * { transition-delay: 0s; }
+  /* ページ遷移: ページの切り替えをやわらかくつなぐ(対応ブラウザのみ) */
+  @view-transition { navigation: auto; }
+  ::view-transition-old(root) { animation: te-vt-out .3s ease both; }
+  ::view-transition-new(root) { animation: te-vt-in .5s ease both; }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  /* ホバーで浮く: カードを少し持ち上げる */
+  .lift, .stg > .lift { transition: opacity .8s ease, transform .5s cubic-bezier(.2,.7,.15,1), box-shadow .5s ease; }
+  .lift:hover, .fadein.is-visible .stg > .lift:hover { transform: translateY(-6px); box-shadow: 0 20px 36px -20px rgba(110, 60, 35, .32); }
+}
+
+/* 採用ページの数字 */
+.cr-stats { margin-top: 72px; display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--peach-deep); }
+.cr-stat { padding: 28px 24px 0 0; }
+.cr-stat + .cr-stat { padding-left: 28px; border-left: 1px solid var(--peach-deep); }
+.cr-stat-num { display: flex; align-items: baseline; gap: 6px; font-family: var(--num); font-size: 56px; font-weight: 300; line-height: 1; letter-spacing: .02em; color: var(--magma); }
+.cr-stat-num small { font-family: var(--jp); font-size: 16px; font-weight: 500; letter-spacing: .08em; color: var(--ink); }
+.cr-stat-title { margin-top: 12px; font-size: 14px; line-height: 1.8; color: var(--ink-soft); }
+@media (max-width: 767px) {
+  .cr-stats { margin-top: 48px; grid-template-columns: 1fr 1fr; }
+  .cr-stat { padding: 22px 12px 22px 0; }
+  .cr-stat + .cr-stat { padding-left: 0; border-left: 0; }
+  .cr-stat:nth-child(even) { padding-left: 20px; border-left: 1px solid var(--peach-deep); }
+  .cr-stat:nth-child(n+3) { border-top: 1px solid var(--peach-deep); }
+  .cr-stat-num { font-size: 44px; }
+}
+

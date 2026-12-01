@@ -1,7 +1,9 @@
-/* Team Energy トップページ
+/* Team Energy 全ページ共通
    - ヒーローのキャプション切り替え
    - スクロールフェードイン / ナビ開閉
+   - 見出しのスプリットテキスト / 読了バー / 視差 / 写真のゆっくりしたズーム
    - NEWS / STORIES を data/*.json から描画
+   動きはすべて prefers-reduced-motion: reduce で無効になる
 */
 (function () {
   'use strict';
@@ -25,10 +27,58 @@
   /* ---------- フェードイン ---------- */
   var io = new IntersectionObserver(function (entries) {
     entries.forEach(function (e) {
-      if (e.isIntersecting) { e.target.classList.add('is-visible'); io.unobserve(e.target); }
+      if (e.isIntersecting) {
+        e.target.classList.add('is-visible'); io.unobserve(e.target);
+        /* 順に出し終えたら遅延を外す(ホバーの動きが遅れないように) */
+        var t = e.target;
+        setTimeout(function () { t.querySelectorAll('.stg').forEach(function (g) { g.classList.add('stg-done'); }); }, 1900);
+      }
     });
   }, { threshold: 0.12 });
   document.querySelectorAll('.fadein').forEach(function (el) { io.observe(el); });
+
+  /* ---------- 見えたら is-in を付ける(スプリットテキスト、写真のズーム) ---------- */
+  var vio = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (e.isIntersecting) { e.target.classList.add('is-in'); vio.unobserve(e.target); }
+    });
+  }, { threshold: 0.3 });
+  document.querySelectorAll('.kenburns').forEach(function (el) { vio.observe(el); });
+
+  /* ---------- スプリットテキスト: data-split の見出しを1字ずつ下から出す ----------
+     文字を span に分ける。読み上げ用に元の文を aria-label に残す。句読点は前の字と同じ箱に入れて行頭に来ないようにする */
+  if (!reduceMotion) {
+    document.querySelectorAll('[data-split]').forEach(function (el) {
+      var label = el.textContent.replace(/\s+/g, ' ').trim();
+      var n = 0;
+      (function walk(node) {
+        Array.prototype.slice.call(node.childNodes).forEach(function (c) {
+          if (c.nodeType === 3) {
+            var frag = document.createDocumentFragment(), txt = c.textContent.replace(/\n\s*/g, ''), i = 0;
+            while (i < txt.length) {
+              var ch = txt.charAt(i); i++;
+              if (ch === ' ') { frag.appendChild(document.createTextNode(' ')); continue; }
+              while (i < txt.length && '、。」』）！？'.indexOf(txt.charAt(i)) > -1) { ch += txt.charAt(i); i++; }
+              var box = document.createElement('span'), inner = document.createElement('span');
+              box.className = 'sp-c'; box.setAttribute('aria-hidden', 'true');
+              inner.textContent = ch; inner.style.transitionDelay = (n * 0.04).toFixed(2) + 's'; n++;
+              box.appendChild(inner); frag.appendChild(box);
+            }
+            node.replaceChild(frag, c);
+          } else if (c.nodeType === 1 && c.tagName !== 'BR') { walk(c); }
+        });
+      })(el);
+      el.setAttribute('aria-label', label);
+      el.classList.add('is-split');
+      vio.observe(el);
+    });
+  }
+
+  /* ---------- 読了バー: 読んだ割合を上端の線で示す ---------- */
+  var readBar = document.createElement('div');
+  readBar.className = 'read-bar'; readBar.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(readBar);
+  var parallaxEls = document.querySelectorAll('[data-parallax]');
 
   /* ---------- ナビ ---------- */
   var toggle = document.querySelector('.nav-toggle');
@@ -69,6 +119,13 @@
     ticking = false;
     var y = window.scrollY;
     document.body.classList.toggle('is-scrolled', y > 40);
+    var max = document.documentElement.scrollHeight - window.innerHeight;
+    readBar.style.transform = 'scaleX(' + (max > 0 ? Math.min(1, y / max) : 0).toFixed(4) + ')';
+    if (!reduceMotion) {
+      parallaxEls.forEach(function (el) {
+        if (y < window.innerHeight * 1.5) el.style.transform = 'translateY(' + (y * parseFloat(el.getAttribute('data-parallax'))).toFixed(1) + 'px)';
+      });
+    }
     if (darkHero) {
       var h = darkHero.offsetHeight;
       document.body.classList.toggle('on-dark-hero', y < h - 72);

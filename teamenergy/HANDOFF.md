@@ -55,6 +55,22 @@ site/
 | M&A 導線 | `.join` | sourcing.html へのボタン |
 | フッター | `.footer` | 会社情報（住所など）。トップと sourcing.html の両方にあるので、住所変更時は2か所 |
 
+動き（全ページ共通。`assets/main.js` と `assets/style.css` の末尾。どれも `prefers-reduced-motion: reduce` では動かない）:
+
+| 動き | 付け方 | 使っている場所 |
+| --- | --- | --- |
+| フェードアップ | 要素に `class="fadein"` | 各セクション |
+| スタッガー（順に出す） | `.fadein` の中の並びに `class="stg"` | カードの並び、リスト |
+| カウントアップ | `<span data-count="58">58</span>` | トップの3つの数字、採用ページの4つの数字 |
+| スプリットテキスト（1字ずつ下から） | 見出しに `data-split` | 下層ページと採用ページの見出し |
+| 読了バー | 自動（main.js が `.read-bar` を追加） | 全ページの上端 |
+| ホバーで浮く | カードに `class="lift"` | 採用ページのカード、Challenge の2つの入口 |
+| ケンバーンズ（写真にゆっくり寄る） | 写真の枠に `class="kenburns"` | 採用ページと Story の代表写真 |
+| シャイン（光が走る） | `.cr-entry-btn` に固定 | 採用ページの応募ボタン |
+| 視差 | `data-parallax="0.14"`（係数） | トップのヒーロー、採用ページの大きな英字 |
+| ラインアニメーション | 自動（見出しの短い線、棒グラフ） | `.sec-title` / `.cr-title` / Portfolio のグラフ |
+| ページ遷移 | CSS の `@view-transition`（対応ブラウザのみ。WordPress でもそのまま効く） | 全ページ |
+
 よくある更新:
 - ニュース追加 → `data/news.json` の先頭に追加
 - 住所・会社情報 → `index.html` と `sourcing.html` のフッター、`404.html` は会社情報なし
