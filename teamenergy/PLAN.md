@@ -247,3 +247,9 @@
 - 制作資料は Claude Docs（https://claude.ai/artifact/CYGjithgVwzjvE2L575rmF）
 - 2026-11-24: 「案件窓口 友井 大勢」をサイト全体から削除（M&Aページのフッター文言と会社情報の行、Story/Message/Recruit の会社情報）。会社紹介資料の窓口も担当者名なしに
 - 2026-11-24: 「経営者募集（Recruit）」は採用ではなく事業への挑戦として書きたいとの指示で、ページ名を Challenge（経営者として、事業に挑む）に変更。recruit.html → challenge.html、ナビ CHALLENGE、フッター Challenge、ボタン「経営者として挑む」、末尾セクションは Apply → First Step、「応募」の語を外し「これは採用ではなく、一人の経営者として事業に挑むための入口」の一文を追加
+
+## 採用（Wantedly 連携）（2026-12-01）
+- Team Energy 全体の採用。求める人物像は「何でもやる人」。Wantedly の募集原稿・カバー画像・本文画像を docs/wantedly/ に用意（Wantedly はこの環境から接続できず、ログイン・投稿は未実施）
+- ホームページに careers.html（Careers — 採用情報）を追加。ナビ・フッターに Careers。Wantedly ボタンは募集公開後に URL を設定（今は #first-step）
+- Challenge（経営者として事業に挑む、採用ではない）とは分け、採用ページから「いずれ経営者を目指す方へ」として Challenge にも案内
+- ナビが10項目になったため、1440px 以下で文字間を詰め、1279px 以下はハンバーガーメニューに切り替え
