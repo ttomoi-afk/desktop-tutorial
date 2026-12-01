@@ -18,7 +18,7 @@ fs.writeFileSync(tmp, html);
   await p.goto('file://' + tmp, { waitUntil: 'networkidle' });
   await p.evaluate(() => document.fonts.ready);
   const fonts = await p.evaluate(() => [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family + ' ' + f.weight));
-  const over = await p.evaluate(() => [...document.querySelectorAll('.page')].map((pg, i) => { const pad = pg.querySelector('.pad'); return [i + 1, pad.scrollHeight - pad.clientHeight]; }));
+  const over = await p.evaluate(() => [...document.querySelectorAll('.page')].map((pg, i) => { const pad = pg.querySelector('.pad'); return [i + 1, pad ? pad.scrollHeight - pad.clientHeight : 0]; }));
   console.log('loaded fonts:', [...new Set(fonts)].join(', '));
   console.log('overflow(px) per page:', JSON.stringify(over));
   const out = path.join(root, 'docs', 'TeamEnergy_会社案内.pdf');

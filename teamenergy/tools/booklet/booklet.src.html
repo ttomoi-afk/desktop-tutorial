@@ -32,123 +32,111 @@ ul, ol { list-style: none; }
 .h-jp { font-size: 9.5pt; font-weight: 500; letter-spacing: .12em; color: var(--ink-soft); }
 .h::before { content: ""; align-self: center; width: 9mm; height: .6mm; background: var(--magma); }
 .sec + .sec { margin-top: 9mm; }
+/* 章の見出し(①②③) */
+.chap { display: flex; align-items: baseline; gap: 5mm; padding-bottom: 4.5mm; border-bottom: .25mm solid var(--ink); }
+.chap-num { font-family: var(--en); font-size: 30pt; font-weight: 500; line-height: 1; letter-spacing: .04em; color: var(--magma); }
+.chap-jp { font-size: 15pt; font-weight: 500; letter-spacing: .14em; }
+.chap-en { margin-left: auto; font-family: var(--en); font-size: 10pt; letter-spacing: .22em; color: var(--ink-faint); }
+.chap + .sec { margin-top: 8mm; }
 .lead { margin-top: 3.5mm; font-size: 10pt; line-height: 2; color: var(--ink-soft); }
 
 /* ページの下端 */
 .foot { margin-top: auto; padding-top: 4mm; display: flex; justify-content: space-between; align-items: flex-end; border-top: .2mm solid var(--line); font-family: var(--en); font-size: 8pt; letter-spacing: .16em; color: var(--ink-faint); }
 .foot svg { height: 4.6mm; width: 38mm; color: var(--ink); }
 
-/* 1ページ: 表紙 */
+/* 1ページ: 表紙(ロゴと「会社案内」だけ) */
 .cover { background: var(--cream); }
-.cover .pad { padding: 18mm 18mm 0; }
-.cover-top { display: flex; justify-content: space-between; align-items: center; }
-.cover-logo { height: 9.6mm; width: 79.3mm; color: var(--ink); }
-.cover-label { font-family: var(--en); font-size: 10pt; font-weight: 600; letter-spacing: .28em; color: var(--magma); }
-.cover-mark { position: absolute; right: -64mm; top: 50mm; width: 190mm; height: 190mm; opacity: .1; }
-.cover-main { position: relative; margin-top: 62mm; }
-.cover-eyebrow { font-size: 10pt; letter-spacing: .3em; color: var(--ink-soft); }
-.cover-copy { margin-top: 7mm; font-size: 27pt; font-weight: 500; line-height: 1.75; letter-spacing: .1em; }
-.cover-rule { margin-top: 10mm; width: 14mm; height: .6mm; background: var(--magma); }
-.cover-sub { margin-top: 8mm; max-width: 160mm; font-size: 10.5pt; line-height: 2.1; color: var(--ink-soft); }
-.cover-stats { position: absolute; left: 0; right: 0; bottom: 0; padding: 13mm 18mm 15mm; background: var(--peach); display: grid; grid-template-columns: repeat(3, 1fr); }
-.stat + .stat { padding-left: 8mm; border-left: .2mm solid var(--peach-deep); }
-.stat-num { display: flex; align-items: baseline; gap: 1.5mm; font-family: var(--num); font-weight: 300; font-size: 40pt; line-height: 1; letter-spacing: 0; color: var(--magma); }
-.stat-num small { font-family: var(--jp); font-size: 11pt; font-weight: 500; color: var(--ink); letter-spacing: .08em; }
-.stat-title { margin-top: 3mm; font-size: 9pt; color: var(--ink-soft); }
+.cover-mark { position: absolute; right: -70mm; bottom: -62mm; width: 230mm; height: 230mm; opacity: .09; }
+.cover-center { position: absolute; left: 0; right: 0; top: 108mm; text-align: center; }
+.cover-logo { height: 13mm; width: 107.4mm; color: var(--ink); margin: 0 auto; display: block; }
+.cover-rule { margin: 14mm auto 0; width: 12mm; height: .6mm; background: var(--magma); }
+.cover-title { margin-top: 9mm; font-size: 14pt; font-weight: 500; letter-spacing: .5em; text-indent: .5em; }
 
-/* 2ページ: 代表メッセージ */
-.msg-top { margin-top: 11mm; display: grid; grid-template-columns: 74mm 1fr; gap: 11mm; align-items: center; }
-.msg-photo { height: 58mm; border-radius: 3mm; overflow: hidden; }
+/* ①: ご挨拶・企業理念 */
+.msg-top { margin-top: 5.5mm; display: grid; grid-template-columns: 58mm 1fr; gap: 10mm; align-items: center; }
+.msg-photo { height: 42mm; border-radius: 3mm; overflow: hidden; }
 .msg-photo img { width: 100%; height: 100%; object-fit: cover; object-position: 55% 28%; display: block; }
-.msg-lead { font-size: 16.5pt; font-weight: 500; line-height: 2; letter-spacing: .08em; }
-.msg-body { margin-top: 14mm; max-width: 152mm; }
-.msg-body p { font-size: 10.4pt; line-height: 2.3; color: var(--ink-soft); }
-.msg-body p + p { margin-top: 7.5mm; }
-.msg-close { margin-top: 15mm; padding-top: 11mm; border-top: .2mm solid var(--line); font-size: 15pt; font-weight: 500; line-height: 2; letter-spacing: .1em; color: var(--magma); }
-.msg-sign { margin-top: 7mm; font-size: 9.6pt; letter-spacing: .12em; color: var(--ink-soft); }
-.msg-sign b { margin-left: 3mm; font-size: 13pt; font-weight: 500; letter-spacing: .2em; color: var(--ink); }
-
-/* 3ページ: コンセプト / 3つの力 / 実績 / グループ */
-.concept-copy { margin-top: 5mm; font-size: 17pt; font-weight: 500; line-height: 1.85; letter-spacing: .08em; }
-.concept-grid { margin-top: 4mm; display: grid; grid-template-columns: 1fr 74mm; gap: 10mm; align-items: center; }
-.concept-txt { font-size: 10pt; line-height: 2.1; color: var(--ink-soft); }
-.goal { padding: 5mm 6mm; background: var(--peach); border-radius: 3mm; }
+.msg-lead { font-size: 14pt; font-weight: 500; line-height: 1.95; letter-spacing: .08em; }
+.msg-body { margin-top: 6mm; }
+.msg-body p { font-size: 9.7pt; line-height: 2.05; color: var(--ink-soft); }
+.msg-body p + p { margin-top: 4mm; }
+.msg-end { margin-top: 5.5mm; display: flex; justify-content: space-between; align-items: flex-end; gap: 8mm; }
+.msg-close { font-size: 11.5pt; font-weight: 500; line-height: 1.9; letter-spacing: .08em; color: var(--magma); }
+.msg-sign { font-size: 8.8pt; letter-spacing: .1em; color: var(--ink-soft); text-align: right; white-space: nowrap; }
+.msg-sign b { display: block; margin-top: .5mm; font-size: 13pt; font-weight: 500; letter-spacing: .2em; color: var(--ink); }
+.phil { margin-top: auto; padding: 8mm 10mm 8.5mm; background: var(--peach); border-radius: 4mm; }
+.phil .h::before { background: var(--magma); }
+.phil-copy { margin-top: 4.5mm; font-size: 16.5pt; font-weight: 500; line-height: 1.85; letter-spacing: .1em; }
+.phil-grid { margin-top: 4.5mm; display: grid; grid-template-columns: 1fr 72mm; gap: 9mm; align-items: center; }
+.phil-txt { font-size: 9.6pt; line-height: 2.05; color: var(--ink-soft); }
+.goal { padding: 4.5mm 5.5mm; background: var(--white); border-radius: 3mm; }
 .goal small { display: block; font-family: var(--en); font-size: 8.5pt; font-weight: 600; letter-spacing: .24em; color: var(--magma); }
-.goal p { margin-top: 1.5mm; font-size: 11.5pt; font-weight: 500; line-height: 1.8; letter-spacing: .08em; }
-.power { margin-top: 5mm; display: grid; grid-template-columns: repeat(3, 1fr); gap: 5mm; }
-.power li { padding: 3.6mm 5.5mm 4mm; background: var(--cream); border-radius: 3mm; }
-.power h3 { font-size: 13pt; font-weight: 500; letter-spacing: .14em; }
-.power h3 span { margin-right: 2.5mm; font-family: var(--en); font-size: 9pt; font-weight: 600; letter-spacing: .2em; color: var(--magma); }
-.power p { margin-top: 1.5mm; font-size: 9.2pt; line-height: 1.8; color: var(--ink-soft); }
-.pf { margin-top: 5mm; border-top: .2mm solid var(--ink); }
-.pf li { display: grid; grid-template-columns: 15mm 45mm 1fr; gap: 3mm; align-items: center; padding: 2.3mm 0; border-bottom: .2mm solid var(--line); }
+.goal p { margin-top: 1.2mm; font-size: 10.4pt; font-weight: 500; line-height: 1.8; letter-spacing: .06em; }
+.p1 .foot { margin-top: 6mm; }
+
+/* ②: 会社概要・沿革 */
+.prof { margin-top: 5mm; display: grid; grid-template-columns: 30mm 1fr; border-top: .2mm solid var(--line); }
+.prof dt, .prof dd { padding: 3mm 0; border-bottom: .2mm solid var(--line); font-size: 10pt; line-height: 1.85; }
+.prof dt { color: var(--ink-faint); }
+.tl { margin-top: 5mm; border-top: .2mm solid var(--line); }
+.tl li { display: grid; grid-template-columns: 30mm 1fr; padding: 3mm 0; border-bottom: .2mm solid var(--line); font-size: 10pt; line-height: 1.85; }
+.tl b { font-family: var(--num); font-weight: 400; font-size: 10pt; color: var(--magma); letter-spacing: .02em; }
+.p2 .foot { margin-top: auto; }
+.p2 .tl { margin-bottom: 6mm; }
+
+/* ③: 事業内容・サービス概要 */
+.biz-copy { margin-top: 4.5mm; font-size: 14pt; font-weight: 500; line-height: 1.8; letter-spacing: .08em; }
+.grp { margin-top: 5mm; display: grid; grid-template-columns: repeat(3, 1fr); gap: 3.5mm; }
+.grp li { padding: 2.5mm 5mm 2.9mm; border: .2mm solid var(--line); border-radius: 3mm; }
+.grp-name { font-family: var(--en); font-size: 12pt; font-weight: 600; letter-spacing: .05em; line-height: 1.5; }
+.grp-name b { font-family: var(--jp); font-size: 10pt; font-weight: 500; letter-spacing: .06em; }
+.grp-area { margin-top: .3mm; font-size: 8.8pt; color: var(--magma); letter-spacing: .1em; }
+.sub { margin-top: 4.8mm; font-size: 10pt; font-weight: 500; letter-spacing: .14em; color: var(--ink-soft); }
+.pf { margin-top: 2.5mm; border-top: .2mm solid var(--line); }
+.pf li { display: grid; grid-template-columns: 15mm 45mm 1fr; gap: 3mm; align-items: center; padding: 1.9mm 0; border-bottom: .2mm solid var(--line); }
 .tag { justify-self: start; padding: .2mm 2.6mm; border: .2mm solid var(--magma); border-radius: 99mm; font-family: var(--en); font-size: 7.5pt; font-weight: 600; letter-spacing: .14em; color: var(--magma); line-height: 1.7; }
 .tag.jp { font-family: var(--jp); font-weight: 500; letter-spacing: .1em; border-color: var(--ink-faint); color: var(--ink-soft); }
-.pf h3 { font-size: 12pt; font-weight: 500; letter-spacing: .06em; line-height: 1.4; }
-.pf h3 small { display: block; font-size: 8pt; font-weight: 400; letter-spacing: .08em; color: var(--ink-faint); }
-.pf p { font-size: 9.4pt; line-height: 1.75; color: var(--ink-soft); }
-.grp { margin-top: 4.5mm; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; }
-.grp li { padding: 3.1mm 5.5mm 3.5mm; border: .2mm solid var(--line); border-radius: 3mm; }
-.grp-name { font-family: var(--en); font-size: 12.5pt; font-weight: 600; letter-spacing: .05em; line-height: 1.5; }
-.grp-name b { font-family: var(--jp); font-size: 10.4pt; font-weight: 500; letter-spacing: .06em; }
-.grp-area { margin-top: .4mm; font-size: 9pt; color: var(--magma); letter-spacing: .1em; }
-
-/* 4ページ: 事例 / ご相談 / 会社概要 */
-.case { margin-top: 6mm; display: grid; grid-template-columns: 86mm 1fr; gap: 9mm; align-items: center; }
-.case-photo { height: 46mm; border-radius: 3mm; overflow: hidden; }
-.case-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.case h3 { font-size: 14pt; font-weight: 500; line-height: 1.75; letter-spacing: .08em; }
-.case p { margin-top: 3mm; font-size: 9.6pt; line-height: 2.05; color: var(--ink-soft); }
-.case .where { margin-top: 3mm; font-size: 8.4pt; color: var(--ink-faint); letter-spacing: .08em; }
-.ma-copy { margin-top: 5.5mm; font-size: 15pt; font-weight: 500; line-height: 1.8; letter-spacing: .08em; }
-.ma3 { margin-top: 5mm; display: grid; grid-template-columns: repeat(3, 1fr); gap: 5mm; }
-.ma3 li { padding-top: 4mm; border-top: .5mm solid var(--magma); font-size: 10.6pt; font-weight: 500; line-height: 1.8; letter-spacing: .05em; }
-.prof { margin-top: 5mm; display: grid; grid-template-columns: 24mm 1fr; border-top: .2mm solid var(--ink); }
-.prof dt, .prof dd { padding: 2.1mm 0; border-bottom: .2mm solid var(--line); font-size: 9.4pt; line-height: 1.8; }
-.prof dt { color: var(--ink-faint); }
-.prof dd span { display: inline-block; min-width: 46mm; color: var(--ink-soft); }
-.contact { margin-top: auto; padding: 6mm 8mm; background: var(--peach); border-radius: 4mm; display: grid; grid-template-columns: 1fr auto; gap: 8mm; align-items: center; }
+.pf h3 { font-size: 11.5pt; font-weight: 500; letter-spacing: .06em; line-height: 1.4; }
+.pf h3 small { display: block; font-size: 7.8pt; font-weight: 400; letter-spacing: .08em; color: var(--ink-faint); }
+.pf p { font-size: 9.2pt; line-height: 1.7; color: var(--ink-soft); }
+.svc { margin-top: 4.5mm; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4.5mm; }
+.svc li { padding: 3.6mm 5.5mm 4mm; background: var(--cream); border-radius: 3mm; }
+.svc .en { font-size: 9pt; font-weight: 600; letter-spacing: .2em; color: var(--magma); }
+.svc h3 { margin-top: .8mm; font-size: 12pt; font-weight: 500; letter-spacing: .08em; line-height: 1.6; }
+.svc p { margin-top: 1.4mm; font-size: 9pt; line-height: 1.85; color: var(--ink-soft); }
+.contact { margin-top: auto; padding: 4mm 8mm; background: var(--peach); border-radius: 4mm; display: grid; grid-template-columns: 1fr auto; gap: 8mm; align-items: center; }
 .contact small { font-family: var(--en); font-size: 9pt; font-weight: 600; letter-spacing: .24em; color: var(--magma); }
-.contact h3 { margin-top: 1mm; font-size: 12.5pt; font-weight: 500; letter-spacing: .08em; }
-.contact .mail { margin-top: 1mm; font-family: var(--en); font-size: 17pt; font-weight: 500; letter-spacing: .04em; }
+.contact h3 { display: inline; margin-left: 4mm; font-size: 10.5pt; font-weight: 500; letter-spacing: .08em; }
+.contact .mail { margin-top: 0; font-family: var(--en); font-size: 15pt; font-weight: 500; letter-spacing: .04em; }
 .qr { display: flex; align-items: center; gap: 4mm; }
-.qr svg { width: 21mm; height: 21mm; padding: 1.6mm; background: var(--white); border-radius: 1.5mm; }
+.qr svg { width: 17mm; height: 17mm; padding: 1.3mm; background: var(--white); border-radius: 1.5mm; }
 .qr p { margin: 0; font-family: var(--en); font-size: 10pt; letter-spacing: .08em; color: var(--ink); line-height: 1.6; }
 .qr p small { display: block; font-family: var(--jp); font-size: 7.8pt; font-weight: 400; letter-spacing: .08em; color: var(--ink-soft); }
-.p4 .foot { margin-top: 5mm; }
-.gap-b { margin-bottom: 5.5mm; }
+.p3 .foot { margin-top: 4mm; }
+.p3 .sec + .sec { margin-top: 7mm; }
+.p3 .chap + .sec { margin-top: 6.5mm; }
+.gap-b { margin-bottom: 4.5mm; }
 </style>
 </head>
 <body>
 __SYMBOL__
 
-<!-- ===== 1: 表紙 ===== -->
+<!-- ===== 表紙: ロゴと「会社案内」だけ ===== -->
 <section class="page cover">
   <div class="cover-mark">__MARK__</div>
-  <div class="pad">
-    <div class="cover-top">
-      <svg class="cover-logo" role="img" aria-label="Team Energy"><use href="#te-logo"/></svg>
-      <p class="cover-label">COMPANY PROFILE</p>
-    </div>
-    <div class="cover-main">
-      <p class="cover-eyebrow">会社案内</p>
-      <h1 class="cover-copy">社会に必要な会社をつくる。<br>その未来を託せる<br>経営者とともに。</h1>
-      <div class="cover-rule"></div>
-      <p class="cover-sub">事業を生み、資本を投じ、経営者とともに100億企業へ育てる。<br>Team Energyは、社会を変える企業を生み出し続ける事業創造グループです。</p>
-    </div>
-  </div>
-  <div class="cover-stats">
-    <div class="stat"><p class="stat-num">4<small>社</small></p><p class="stat-title">企業価値100億円規模の企業</p></div>
-    <div class="stat"><p class="stat-num">2<small>社</small></p><p class="stat-title">上場・売却によるEXIT</p></div>
-    <div class="stat"><p class="stat-num">18<small>社</small></p><p class="stat-title">グループの事業会社</p></div>
+  <div class="cover-center">
+    <svg class="cover-logo" role="img" aria-label="Team Energy"><use href="#te-logo"/></svg>
+    <div class="cover-rule"></div>
+    <h1 class="cover-title">会社案内</h1>
   </div>
 </section>
 
-<!-- ===== 2: 代表メッセージ(ホームページの代表メッセージから抜粋。言い回しは変えない) ===== -->
-<section class="page">
+<!-- ===== ① ご挨拶・企業理念(ご挨拶はホームページの代表メッセージから抜粋。言い回しは変えない) ===== -->
+<section class="page p1">
   <div class="pad">
+    <div class="chap"><p class="chap-num">01</p><h2 class="chap-jp">ご挨拶・企業理念</h2><p class="chap-en">MESSAGE &amp; PHILOSOPHY</p></div>
     <div class="sec">
-      <div class="h"><h2 class="h-en">Message</h2><p class="h-jp">代表メッセージ</p></div>
+      <div class="h"><h3 class="h-en">Message</h3><p class="h-jp">ご挨拶</p></div>
       <div class="msg-top">
         <figure class="msg-photo"><img src="../../assets/img/ceo-nakamura.jpg" alt=""></figure>
         <p class="msg-lead">私は、社会に必要な会社を<br>つくり続けたい。<br>そして、その未来を託せる<br>経営者をつくり続けたい。</p>
@@ -158,44 +146,66 @@ __SYMBOL__
         <p>Team Energyでは、エネルギー、環境、地域社会、未来の産業などに挑戦し、企業価値100億円を超える会社も生み出してきました。いま、その挑戦が大きな渦になろうとしています。</p>
         <p>私は、財産を守ることだけに人生を使いたいとは思いません。新しい事業をつくり、新しい経営者を育て、その人たちが私の想像を超える成功を収めてくれる。それこそが私の人生の成功です。</p>
       </div>
-      <p class="msg-close">人生は一度きり。<br>どうせ挑戦するなら、とんでもなく大きな仕事をしよう。</p>
-      <p class="msg-sign">Team Energy株式会社　代表取締役 グループCEO<b>中村 誠司</b></p>
+      <div class="msg-end">
+        <p class="msg-close">人生は一度きり。どうせ挑戦するなら、<br>とんでもなく大きな仕事をしよう。</p>
+        <p class="msg-sign">代表取締役 グループCEO<b>中村 誠司</b></p>
+      </div>
+    </div>
+    <div class="phil">
+      <div class="h"><h3 class="h-en">Philosophy</h3><p class="h-jp">企業理念</p></div>
+      <p class="phil-copy">社会に必要な会社をつくる。<br>その未来を託せる経営者とともに。</p>
+      <div class="phil-grid">
+        <p class="phil-txt">私たちは、会社の数を増やすために会社をつくるのではない。これからの社会に本当に必要とされる事業を見つけ、その可能性に人生を懸ける経営者とともに、100億、そしてユニコーンへと育てていく。</p>
+        <div class="goal"><small>OUR GOAL</small><p>100億企業を10社。<br>その先に、ユニコーン企業を。</p></div>
+      </div>
+    </div>
+    <div class="foot"><svg role="img" aria-label="Team Energy"><use href="#te-logo"/></svg><span>01</span></div>
+  </div>
+</section>
+
+<!-- ===== ② 会社概要・沿革 ===== -->
+<section class="page p2">
+  <div class="pad">
+    <div class="chap"><p class="chap-num">02</p><h2 class="chap-jp">会社概要・沿革</h2><p class="chap-en">COMPANY &amp; HISTORY</p></div>
+    <div class="sec">
+      <div class="h"><h3 class="h-en">Company</h3><p class="h-jp">会社概要</p></div>
+      <dl class="prof">
+        <dt>会社名</dt><dd>Team Energy株式会社（総称：Team Energy Group）</dd>
+        <dt>設立</dt><dd>2012年5月</dd>
+        <dt>代表者</dt><dd>代表取締役 グループCEO　中村 誠司</dd>
+        <dt>役員</dt><dd>グループCOO　服部 浩久　／　グループCFO　杉野 輝也</dd>
+        <dt>本社</dt><dd>〒530-0011 大阪府大阪市北区大深町5-54 グラングリーン大阪パークタワー8階</dd>
+        <dt>東京オフィス</dt><dd>〒160-0014 東京都新宿区内藤町1-82 プルニエ</dd>
+        <dt>事業内容</dt><dd>事業育成・新規事業創出を軸に、複数事業をグループ各社にて展開</dd>
+        <dt>グループ</dt><dd>6つの事業領域、18社の事業会社</dd>
+      </dl>
+    </div>
+    <div class="sec">
+      <div class="h"><h3 class="h-en">History</h3><p class="h-jp">沿革</p></div>
+      <ul class="tl">
+        <li><b>1994</b><span>省エネ事業で株式会社メリックスを創業</span></li>
+        <li><b>2004</b><span>中央電力株式会社（現 レジル）を設立</span></li>
+        <li><b>2012</b><span>Team Energy株式会社を設立。ふるさと熱電株式会社を設立</span></li>
+        <li><b>2022</b><span>株式会社GeoDreamsを設立。弟子屈チャレンジ株式会社を設立</span></li>
+        <li><b>2023</b><span>株式会社バイウィルを設立</span></li>
+        <li><b>2024</b><span>レジルが東証グロース市場に上場。その後、ベインキャピタルによるTOB</span></li>
+        <li><b>2025</b><span>ふるさと熱電株式会社を売却</span></li>
+        <li><b>2026</b><span>本社をグラングリーン大阪パークタワーへ移転</span></li>
+      </ul>
     </div>
     <div class="foot"><svg role="img" aria-label="Team Energy"><use href="#te-logo"/></svg><span>02</span></div>
   </div>
 </section>
 
-<!-- ===== 3: コンセプト / 3つの力 / 実績 / グループ ===== -->
-<section class="page">
+<!-- ===== ③ 事業内容・サービス概要 ===== -->
+<section class="page p3">
   <div class="pad">
+    <div class="chap"><p class="chap-num">03</p><h2 class="chap-jp">事業内容・サービス概要</h2><p class="chap-en">BUSINESS &amp; SERVICES</p></div>
     <div class="sec">
-      <div class="h"><h2 class="h-en">Concept</h2><p class="h-jp">チームエナジーとは</p></div>
-      <p class="concept-copy">私たちは、会社の数を増やすために<br>会社をつくるのではない。</p>
-      <div class="concept-grid">
-        <p class="concept-txt">これからの社会に本当に必要とされる事業を見つけ、その可能性に人生を懸ける経営者とともに、100億、そしてユニコーンへと育てていく。</p>
-        <div class="goal"><small>OUR GOAL</small><p>100億企業を10社。<br>その先に、ユニコーン企業を。</p></div>
-      </div>
-      <ul class="power">
-        <li><h3><span class="en">01</span>経験</h3><p>事業を、企業へ育ててきた</p></li>
-        <li><h3><span class="en">02</span>資本</h3><p>出資と経営を、切り離さない</p></li>
-        <li><h3><span class="en">03</span>経営人材</h3><p>経営者と役員が、経営に入る</p></li>
-      </ul>
-    </div>
-
-    <div class="sec">
-      <div class="h"><h2 class="h-en">Portfolio</h2><p class="h-jp">ポートフォリオと実績</p></div>
-      <p class="lead">これまでに4社が企業価値100億円規模に育ち、うち2社は上場・売却によるEXITを実現しました。</p>
-      <ul class="pf">
-        <li><span class="tag">EXIT</span><h3>ふるさと熱電<small>地熱発電</small></h3><p>2025年8月、ベースロードキャピタルへ売却</p></li>
-        <li><span class="tag">EXIT</span><h3>レジル<small>マンション一括受電</small></h3><p>2024年4月に東証グロース市場へ上場。その後、ベインキャピタルによるTOB（500億円規模）</p></li>
-        <li><span class="tag jp">未上場</span><h3>バイウィル<small>環境クレジット</small></h3><p>累計約30億円の資金調達を実施</p></li>
-        <li><span class="tag jp">未上場</span><h3>GeoDreams<small>次世代型地熱発電</small></h3><p>2026年9月、SBIグループを引受先とする資金調達を実施</p></li>
-      </ul>
-    </div>
-
-    <div class="sec gap-b">
-      <div class="h"><h2 class="h-en">Group</h2><p class="h-jp">6つの事業領域と、18社の事業会社</p></div>
-      <ul class="grp">
+      <div class="h"><h3 class="h-en">Business</h3><p class="h-jp">事業内容</p></div>
+      <p class="biz-copy">事業を生み、資本を投じ、<br>経営者とともに100億企業へ育てる。</p>
+      <p class="sub">6つの事業領域</p>
+      <ul class="grp" style="margin-top:2.5mm">
         <li><p class="grp-name">Team Energy GI</p><p class="grp-area">脱炭素・環境</p></li>
         <li><p class="grp-name">Team Energy Geo</p><p class="grp-area">地熱</p></li>
         <li><p class="grp-name">Team Energy <b>AI総研</b></p><p class="grp-area">AI</p></li>
@@ -203,48 +213,22 @@ __SYMBOL__
         <li><p class="grp-name">Team Energy Growth</p><p class="grp-area">地域と暮らし</p></li>
         <li><p class="grp-name">Team Energy AM</p><p class="grp-area">アセットマネジメント</p></li>
       </ul>
-    </div>
-
-    <div class="foot"><svg role="img" aria-label="Team Energy"><use href="#te-logo"/></svg><span>03</span></div>
-  </div>
-</section>
-
-<!-- ===== 4: 事例 / ご相談 / 会社概要 ===== -->
-<section class="page p4">
-  <div class="pad">
-    <div class="sec">
-      <div class="h"><h2 class="h-en">Case</h2><p class="h-jp">地域創生の事例</p></div>
-      <div class="case">
-        <figure class="case-photo"><img src="../../assets/img/cases/teshikaga-mashu.jpg" alt=""></figure>
-        <div>
-          <h3>摩周湖に最も近いホテルを、<br>地域の環境文化拠点へ。</h3>
-          <p>国立公園の中にあるホテルを2022年に取得。3年かけて運営体制を作り直し、2025年7月、全室スイートのホテルへ全面リニューアルしました。</p>
-          <p class="where">北海道弟子屈町 ／ NUPPUKOTTE</p>
-        </div>
-      </div>
-    </div>
-
-    <div class="sec">
-      <div class="h"><h2 class="h-en">M&amp;A</h2><p class="h-jp">事業承継・資本提携のご相談</p></div>
-      <p class="ma-copy">Team Energy Groupに参加する企業を、<br>お待ちしています。</p>
-      <ul class="ma3">
-        <li>業種・エリアを問わず、<br>ご提案をお受けします</li>
-        <li>承継後に誰が経営するかを、<br>先に示します</li>
-        <li>雇用と取引先との関係を、<br>大切にします</li>
+      <p class="sub">主な実績</p>
+      <ul class="pf">
+        <li><span class="tag">EXIT</span><h3>ふるさと熱電<small>地熱発電</small></h3><p>2025年8月、ベースロードキャピタルへ売却</p></li>
+        <li><span class="tag">EXIT</span><h3>レジル<small>マンション一括受電</small></h3><p>2024年4月に東証グロース市場へ上場。その後、ベインキャピタルによるTOB（500億円規模）</p></li>
+        <li><span class="tag jp">未上場</span><h3>バイウィル<small>環境クレジット</small></h3><p>累計約30億円の資金調達を実施</p></li>
+        <li><span class="tag jp">未上場</span><h3>GeoDreams<small>次世代型地熱発電</small></h3><p>2026年9月、SBIグループを引受先とする資金調達を実施</p></li>
       </ul>
     </div>
-
     <div class="sec gap-b">
-      <div class="h"><h2 class="h-en">Company</h2><p class="h-jp">会社概要</p></div>
-      <dl class="prof">
-        <dt>会社名</dt><dd>Team Energy株式会社（総称：Team Energy Group）</dd>
-        <dt>設立</dt><dd>2012年5月</dd>
-        <dt>役員</dt><dd><span>代表取締役 グループCEO</span>中村 誠司<br><span>グループCOO</span>服部 浩久<br><span>グループCFO</span>杉野 輝也</dd>
-        <dt>本社</dt><dd>〒530-0011 大阪府大阪市北区大深町5-54 グラングリーン大阪パークタワー8階</dd>
-        <dt>東京オフィス</dt><dd>〒160-0014 東京都新宿区内藤町1-82 プルニエ</dd>
-      </dl>
+      <div class="h"><h3 class="h-en">Services</h3><p class="h-jp">サービス概要</p></div>
+      <ul class="svc">
+        <li><p class="en">01</p><h3>事業の創造と育成</h3><p>新しい事業を立ち上げ、資本と経営人材を投じて育てます。</p></li>
+        <li><p class="en">02</p><h3>事業承継・資本提携</h3><p>事業を引き継ぎ、グループの経営人材が経営に入ります。</p></li>
+        <li><p class="en">03</p><h3>地域創生</h3><p>ホテルの再生などを起点に、地域の開発へ広げます。</p></li>
+      </ul>
     </div>
-
     <div class="contact">
       <div>
         <small>CONTACT</small>
@@ -253,7 +237,6 @@ __SYMBOL__
       </div>
       <div class="qr">__QR__<p>teamenergy.co.jp<small>ホームページはこちら</small></p></div>
     </div>
-
     <div class="foot"><svg role="img" aria-label="Team Energy"><use href="#te-logo"/></svg><span>© Team Energy Co., Ltd.</span></div>
   </div>
 </section>
