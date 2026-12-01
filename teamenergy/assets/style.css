@@ -1030,3 +1030,7 @@ h1.page-hero-copy { font-weight: 500; }
 .work-list p { margin-top: 8px; font-size: 15px; line-height: 1.9; color: var(--ink-soft); }
 .apply-note a { color: var(--white); border-bottom: 1px solid rgba(255,255,255,.4); }
 @media (max-width: 767px) { .work-list li { grid-template-columns: 52px 1fr; gap: 12px; padding: 20px 0; } .work-list h3 { font-size: 18px; } }
+.why.why-white { background: var(--white); }
+.why.why-white .why-item { background: var(--paper); }
+.why-white + .work { background: var(--paper); }
+.why-white + .work .work-list { border-top-color: var(--ink); }
