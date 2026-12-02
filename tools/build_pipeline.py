@@ -167,7 +167,15 @@ ITEMS = [
 ITEM_GRADES = {"エリア": "◯,△,－"}
 ITEM_NAMES = [it[0] for it in ITEMS]
 
-# (見出し, 幅, 種別)  種別 in=入力 / calc=数式 / eval=◯△× / hide=内部計算
+GROW_H, GROW_WHY_H = "成長性\n（AI）", "成長性の根拠"
+GROW_TIP = ("成長性（AI評価・参考）／ビジネスモデルから見て、TEが持ったあとに売上・利益を伸ばす余地があるか\n"
+            "得点・達成率・AI総合判定には入れない参考の評価\n"
+            "◯ 伸びる市場で、地域・顧客・商品に明確な伸びしろがあり同じ型で繰り返せる\n"
+            "△〜◯ 伸びしろはあるが条件付き（採用・投資・許認可・営業強化）\n"
+            "△ 横ばいが基本（効率化・値上げで利益は上積み可）\n"
+            "×〜△ 市場が縮む、または伸ばすのに大きな制約\n"
+            "× 構造的に縮み、打ち手でも反転が見込めない／－ 情報不足")
+# (見出し, 幅, 種別)  種別 in=入力 / calc=数式 / eval=◯△× / hide=内部計算 / grow=成長性（参考の◯△×）
 # 並びは「1画面で読める順」。先頭からステータスまでで約230文字幅＝1画面に収まる。
 # 仲介・価格の内訳・保管先は毎回見ないので右側にまとめた。
 COLS = (
@@ -187,6 +195,9 @@ COLS = (
        ("資料保管先／IM", 18, "in"), ("備考", 22, "in")]
     + [("得点", 7, "hide"), ("判定済", 7, "hide"), ("×件数", 7, "hide"),
        ("Must×", 7, "hide")]
+    # 成長性（AI評価・参考。2026/12/02追加）。得点・判定には入れないので内部計算の右に置き、
+    # 既存の列の位置（数式・貼り付けブロックの宛先）は動かさない
+    + [(GROW_H, 8, "grow"), (GROW_WHY_H, 30, "in")]
 )
 IDX = {}
 for i, (h, _, _) in enumerate(COLS, start=1):
@@ -211,6 +222,7 @@ BANDS = [  # (開始見出し, 終了見出し, ラベル, 色)
     ("AI総合判定", "未解決\n質問", "判定（AI＝自動／友井＝手入力）", "2E6B4F"),
     ("ステータス", "見送り理由", "進行管理", "6B7F8C"),
     ("流入日", "備考", "補足（仲介・価格の内訳・保管先）", "9AA5AD"),
+    (GROW_H, GROW_WHY_H, "成長性（AI評価・参考）", "4E7A3A"),
 ]
 
 
@@ -251,6 +263,10 @@ CRIT_NOTES = {
         "買収に必要な金額の積み上げ（譲渡日に用意する額／ネット所要資金）は "
         "references/acquisition-funding.md。\n"
         "仲介会社管理シートの「条件合致案件数」のしきい値は判定基準タブの下部にある。",
+    "成長性（AI評価・参考）":
+        "ビジネスモデルから見た伸びしろ。得点・達成率・AI総合判定には入れない。\n"
+        "見る観点：市場の伸び／会社の中の伸びしろ／同じ型で繰り返せるか／TEが足せる打ち手。\n"
+        "根拠には「伸ばし方」と「伸びを止めるもの」を書く。定義は rubric.md の「成長性」。",
 }
 
 
@@ -321,7 +337,7 @@ def build_deals(ws, samples=True):
     for i, (h, _, kind) in enumerate(COLS, start=1):
         c = ws.cell(HEAD_ROW, i, h)
         c.font = HDR_F
-        c.fill = HDR_FILL if kind in ("in", "eval", "manual") else PatternFill(
+        c.fill = HDR_FILL if kind in ("in", "eval", "manual", "grow") else PatternFill(
             "solid", fgColor="E2E2E2")
         c.alignment = Alignment(horizontal="center", vertical="center",
                                 wrap_text=True)
@@ -332,6 +348,8 @@ def build_deals(ws, samples=True):
         c = ws[f"{EVC[i]}{HEAD_ROW}"]
         body = ("【Must】×が1つでも付けば総合C\n" if must else "") + tip
         c.comment = Comment(body, "deal-screening", height=150, width=430)
+    ws[f"{L[GROW_H]}{HEAD_ROW}"].comment = Comment(GROW_TIP, "deal-screening",
+                                                   height=150, width=430)
     ws[f"{TOMOI_C}{HEAD_ROW}"].comment = Comment(
         "友井さんが手で付ける総合判定（A／B／C）。\n"
         "AI総合判定はルーブリックの機械的な集計なので、"
@@ -372,14 +390,14 @@ def build_deals(ws, samples=True):
             c = ws.cell(r, i)
             c.font = BODY_F
             c.border = BOX
-            c.fill = IN_FILL if kind in ("in", "eval", "manual") else CALC_FILL
-            if kind in ("eval", "manual"):
+            c.fill = IN_FILL if kind in ("in", "eval", "manual", "grow") else CALC_FILL
+            if kind in ("eval", "manual", "grow"):
                 c.alignment = Alignment(horizontal="center", vertical="center")
             else:
                 c.alignment = Alignment(
                     vertical="top",
                     wrap_text=h in ("事業内容", "次アクション", "初期検討メモ",
-                                    "見送り理由", "備考"))
+                                    "見送り理由", "備考", GROW_WHY_H))
         p, e = L["譲渡価格"], L["実態EBITDA"]
         s, nc, wc = L["売上"], L["簿価NetCash"], L[WC_H]
         ws[f'{L[MULT_H]}{r}'] = (
@@ -430,6 +448,7 @@ def build_deals(ws, samples=True):
         dv_s.add(ws[f'{L["業種区分"]}{r}'])
         dv_t.add(ws[f'{L["ステータス"]}{r}'])
         dv_m.add(ws[f"{TOMOI_C}{r}"])
+        dv_g.add(ws[f"{L[GROW_H]}{r}"])
 
     # 記入例（架空）と実案件
     ex = {"No": 1, "企業名": "（記入例）株式会社サンプル配食サービス",
@@ -509,6 +528,11 @@ def build_deals(ws, samples=True):
         ws.conditional_formatting.add(all_ev, FormulaRule(
             formula=[f'EXACT({EVC[0]}{FIRST},"{grade}")'],
             fill=PatternFill("solid", fgColor=color)))
+    gc = L[GROW_H]
+    for grade, color in GRADE_COLORS:
+        ws.conditional_formatting.add(f"{gc}{FIRST}:{gc}{LAST}", FormulaRule(
+            formula=[f'EXACT({gc}{FIRST},"{grade}")'],
+            fill=PatternFill("solid", fgColor=color)))
     for pre, color in [("A：", "B7E1CD"), ("B：", "FFF2CC"), ("C：", "F4C7C3")]:
         ws.conditional_formatting.add(
             f"{VERDICT_C}{FIRST}:{VERDICT_C}{LAST}",
@@ -552,7 +576,7 @@ IN_Q_COLS = ["分類", "質問（このまま読める文）", "何を確かめ�
 def build_intake(ws, d):
     """案件管理の入力列をそのまま見出しに使う。Apps Script は見出し名で対応を取るので
     列の順番が変わっても取り違えない。"""
-    deal_heads = [h for h, _, k in COLS if k in ("in", "eval") and h != "No"]
+    deal_heads = [h for h, _, k in COLS if k in ("in", "eval", "grow") and h != "No"]
 
     ws["A1"] = "取込（案件概要書の分析結果を貼る）"
     ws["A1"].font = TITLE_F
@@ -1158,7 +1182,7 @@ def main():
     print(f"案件管理   列{len(COLS)} 評価{EVC[0]}〜{EVC[-1]} Must{MUST} "
           f"判定{VERDICT_C}（AI）/{TOMOI_C}（友井）{RATE_C}")
     print(f"           基準帯{CRIT_O}〜{CRIT_X}行 見出し{HEAD_ROW}行 明細{FIRST}〜{LAST}行")
-    print(f"取込       案件列{len([h for h, _, k in COLS if k in ('in', 'eval') and h != 'No'])}"
+    print(f"取込       案件列{len([h for h, _, k in COLS if k in ('in', 'eval', 'grow') and h != 'No'])}"
           f" / 質問行{IN_Q_FIRST}〜{IN_Q_LAST}")
     print(f"質問リスト  {len(QUESTIONS)}件 行{Q_FIRST}〜{Q_LAST}")
     print(f"仲介会社   {len(MEDIATORS)}社 行{MED_FIRST}〜{MED_LAST} "
