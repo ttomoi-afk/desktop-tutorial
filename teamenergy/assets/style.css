@@ -1076,6 +1076,24 @@ body.careers { --peach: #fbeade; --peach-deep: #f3cdb8; --cream: #fdf9f4; backgr
 .cr-dots li::before { content: ""; position: absolute; left: 0; top: .78em; width: 8px; height: 8px; border-radius: 50%; background: var(--magma); opacity: .75; }
 .cr-spec-note { margin-top: 14px; font-size: 14px; color: var(--ink-soft); }
 
+/* 料理人: イラスト(題字つきの1枚と、4つの場面) */
+.cr-pos-top { display: grid; grid-template-columns: 1fr 260px; gap: 48px; align-items: center; }
+.cr-pos-illust { margin: 0; }
+.cr-pos-illust img { width: 100%; height: auto; }
+.cr-scenes { margin-top: 36px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.cr-scenes figure { margin: 0; aspect-ratio: 1 / 1; border-radius: 16px; overflow: hidden; background: var(--cream); }
+.cr-scenes img { width: 100%; height: 100%; object-fit: cover; }
+.cr-scenes img.pos-top { object-position: 50% 24%; }
+.cr-scenes p { margin-top: 10px; font-size: 14px; line-height: 1.7; text-align: center; color: var(--ink-soft); }
+.cr-scenes-note { margin-top: 12px; font-size: 13px; color: var(--ink-faint); }
+.cr-scenes + .cr-scenes-note + .cr-spec { margin-top: 32px; }
+@media (max-width: 767px) {
+  .cr-pos-top { grid-template-columns: 1fr; gap: 20px; }
+  .cr-pos-illust { order: -1; max-width: 200px; }
+  .cr-scenes { margin-top: 24px; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .cr-scenes figure { border-radius: 12px; }
+}
+
 /* 働き方 */
 .cr-real { padding: 112px 0 !important; background: var(--white); }
 .cr-real-grid { margin-top: 52px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
