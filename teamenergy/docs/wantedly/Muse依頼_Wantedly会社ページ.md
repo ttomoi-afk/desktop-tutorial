@@ -2,9 +2,24 @@
 
 Muse さん
 
-Team Energy株式会社の Wantedly 会社ページを、新しいホームページ（https://teamenergy.co.jp ）の内容に合わせて書き換えてください。入力する文章と画像は、すべてこの依頼書と添付の画像フォルダにそろえています。
+Team Energy株式会社の Wantedly 会社ページを、新しいホームページ（https://teamenergy.co.jp ）の内容に合わせて書き換えてください。入力する文章はこの依頼書に、画像は Google ドライブの共有フォルダにそろえています（下の「0」）。
 
 **書かれている内容のとおりに入力し、それ以外の追加・変更はしないでください。** 迷ったときや画面がこの依頼書と違うときは、自分で判断せず、作業を止めて報告してください。
+
+---
+
+## 0. 画像の場所（Google ドライブ）
+
+共有ドライブ「TeamEnergy」の中の、次のフォルダに入っています。
+
+- **Wantedly素材**：https://drive.google.com/drive/folders/151--cFHG1E6R5siCFION0d9VbJQhpnuc
+  （場所：TeamEnergy ＞ 総合トップ - ドキュメント ＞ 1_Team Energy ＞ Wantedly素材）
+  - **01_会社ページ**：https://drive.google.com/drive/folders/1eHQ7OfkUofZJvd4z8fmeqrCEUYav6BQH
+    この依頼で使う11枚です（ファイル名は 3・5 の表と同じ）。
+  - **02_募集カバー**：https://drive.google.com/drive/folders/1uClBNsPskomjHID8Nqoa_zEN_J86Bc-P
+    募集用のカバー写真です。この依頼では使いません。
+
+画像はフォルダからパソコンにダウンロードしてから、Wantedly の画面でアップロードしてください。フォルダの中の画像は、移動・名前の変更・削除をしないでください。フォルダを開けない場合は、作業を始める前に報告してください。
 
 ---
 
@@ -242,7 +257,7 @@ Team Energyは、社会を変える企業を、経営者とともに生み出し
 
 ---
 
-## 添付の画像フォルダ（wantedly-company-page）
+## 画像の一覧（Google ドライブ「Wantedly素材 ＞ 01_会社ページ」）
 
 | ファイル名 | 使う場所 |
 | --- | --- |
