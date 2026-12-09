@@ -111,6 +111,13 @@ NG_SECTOR = "NG業種8カテゴリ"
 SECTORS = ["重点①シニア", "重点②AI・DXで伸ばせる業種", "重点③エネルギー関連",
            "追加A群（狙える逆張り）", "追加B群（化けるが罠が多い・要選別）",
            "追加C群（構造的にNG寄り・見送り推奨）", NG_SECTOR, "その他"]
+# 業種（並び替え・集計用の具体的な業種。2026/12/09 友井さん指示で追加）。
+# 業種区分（重点①〜③・追加A〜C群・NG）は投資方針の区分で、仲介会社管理シートの条件合致の
+# 判定に使っているので残し、こちらは別の列に持つ。並び順は「業種ごと」の並べ替えの順になる
+INDUSTRY_H = "業種"
+INDUSTRIES = ["介護・福祉", "医療・ヘルスケア", "教育・保育", "ビルメン・清掃・警備・廃棄物",
+              "建設・工事", "不動産", "製造", "卸売・商社・物流", "小売・EC・リユース",
+              "美容・生活サービス", "広告・メディア・IT"]
 STATUS = ["未着手", "初期検討中", "追加情報待ち", "NDA締結", "トップ面談", "意向表明",
           "基本合意", "DD", "最終契約", "クロージング", "見送り", "先方都合で終了"]
 
@@ -198,6 +205,8 @@ COLS = (
     # 成長性（AI評価・参考。2026/12/02追加）。得点・判定には入れないので内部計算の右に置き、
     # 既存の列の位置（数式・貼り付けブロックの宛先）は動かさない
     + [(GROW_H, 8, "grow"), (GROW_WHY_H, 30, "in")]
+    # 業種（2026/12/09追加）。既存の列の位置を動かさないよう右端に置く
+    + [(INDUSTRY_H, 16, "in")]
 )
 IDX = {}
 for i, (h, _, _) in enumerate(COLS, start=1):
@@ -223,6 +232,7 @@ BANDS = [  # (開始見出し, 終了見出し, ラベル, 色)
     ("ステータス", "見送り理由", "進行管理", "6B7F8C"),
     ("流入日", "備考", "補足（仲介・価格の内訳・保管先）", "9AA5AD"),
     (GROW_H, GROW_WHY_H, "成長性（AI評価・参考）", "4E7A3A"),
+    (INDUSTRY_H, INDUSTRY_H, "業種", "7B8B9A"),
 ]
 
 
@@ -372,10 +382,13 @@ def build_deals(ws, samples=True):
     dv_t = DataValidation(type="list",
                           formula1=f"=選択肢!$C$3:$C${2 + len(STATUS)}",
                           allow_blank=True)
+    dv_ind = DataValidation(type="list",
+                            formula1=f"=選択肢!$O$3:$O${2 + len(INDUSTRIES)}",
+                            allow_blank=True)
     dv_m = DataValidation(type="list", formula1=f'"{TOMOI_LIST}"', allow_blank=True,
                           showErrorMessage=True, errorTitle="友井判定の入力",
                           error="A／B／C から選んでください")
-    for dv in (dv_g, dv_i, dv_s, dv_t, dv_m):
+    for dv in (dv_g, dv_i, dv_s, dv_t, dv_m, dv_ind):
         ws.add_data_validation(dv)
     dv_item = {}
     for name, lst in ITEM_GRADES.items():
@@ -449,11 +462,12 @@ def build_deals(ws, samples=True):
         dv_t.add(ws[f'{L["ステータス"]}{r}'])
         dv_m.add(ws[f"{TOMOI_C}{r}"])
         dv_g.add(ws[f"{L[GROW_H]}{r}"])
+        dv_ind.add(ws[f"{L[INDUSTRY_H]}{r}"])
 
     # 記入例（架空）と実案件
     ex = {"No": 1, "企業名": "（記入例）株式会社サンプル配食サービス",
           "事業内容": "高齢者向けの栄養管理食を製造し、定期宅配で提供。売上の8割が月額定期契約",
-          "業種区分": "重点①シニア", "流入日": date(2026, 9, 20),
+          "業種区分": "重点①シニア", INDUSTRY_H: "介護・福祉", "流入日": date(2026, 9, 20),
           "仲介会社": "株式会社maXアドバイザリー", "仲介担当者": "稲見様", "所在地": "大阪府",
           "譲渡価格": 480, "実態EBITDA": 95, "売上": 1240,
           "簿価NetCash": 60, WC_H: 25,
@@ -1031,7 +1045,8 @@ def build_choices(ws):
             ("G", "服部判断", ESC_JUDGE, 18),
             ("I", "質問の分類", Q_CATEGORIES, 24),
             ("K", "優先度", Q_PRIORITY, 10),
-            ("M", "質問の状態", Q_STATUS, 16)]
+            ("M", "質問の状態", Q_STATUS, 16),
+            ("O", "業種", INDUSTRIES, 26)]
     for col, h, vals, w in cols:
         c = ws[f"{col}2"]
         c.value = h
@@ -1041,7 +1056,7 @@ def build_choices(ws):
             ws[f"{col}{i}"] = v
             ws[f"{col}{i}"].font = BODY_F
         ws.column_dimensions[col].width = w
-    for col in ("B", "D", "F", "H", "J", "L"):
+    for col in ("B", "D", "F", "H", "J", "L", "N"):
         ws.column_dimensions[col].width = 2
     ws["A20"] = ("仲介会社の一覧はここには置いていない。仲介会社管理シートのA列が唯一の正で、"
                  "案件管理の仲介会社ドロップダウンはそこを直接参照している。"
