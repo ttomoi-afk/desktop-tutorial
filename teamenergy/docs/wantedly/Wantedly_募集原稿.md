@@ -293,6 +293,7 @@ Team Energyは、エネルギー、地域、AIなどの事業を全国でつく�
 | --- | --- |
 | cover-05_general.jpg | 総合職のカバー案（代表直下で働いているメンバーのイラスト。新規事業・秘書・おもてなしの3場面） |
 | cover-04_cook.jpg | 料理人のカバー案（旅する料理人として働いているメンバーのイラスト。旅・一皿・食材の3場面） |
+| cover-06_sampo.jpg | 日本さんぽ道の募集のカバー（道を歩く後ろ姿） |
 | cover-01_magma.jpg | カバーの別案（マグマ。当初のご指定） |
 | body-what.jpg / body-why.jpg / body-how.jpg | 「会社のこと」の各見出しの下 |
 | cover-02_ceo.jpg / cover-03_teshikaga.jpg | 予備 |
