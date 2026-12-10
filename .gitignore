@@ -9,3 +9,9 @@ out/*
 
 # make_paste_blocks.py --verify が作業ディレクトリに残す検算用の写し（実案件が入る）
 _paste_verify.xlsx
+
+# ソーシング管理アプリ：実案件のデータと接続情報はリポジトリに入れない
+sourcing_app/data/
+sourcing_app/.streamlit/secrets.toml
+.pytest_cache/
+.venv/
