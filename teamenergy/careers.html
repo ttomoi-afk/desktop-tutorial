@@ -20,6 +20,9 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=Jost:wght@600&family=Shippori+Mincho:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/style.css">
+<!-- 動きの保険: main.js が読めない・途中で止まったときも、本文を隠したままにしない -->
+<script>(function(){function s(){if(window.TE_MOTION)return;var d=document;if(d.body)d.body.classList.add('is-ready');var e=d.querySelectorAll('.fadein');for(var i=0;i<e.length;i++)e[i].classList.add('is-visible');}document.addEventListener('DOMContentLoaded',s);setTimeout(s,4000);})();</script>
+<noscript><style>.fadein,.fadein .stg>*,.hero-sub,.hero-caption,.hero-btn,.hero-scroll,.hero-stats{opacity:1!important;transform:none!important}.reveal>span{transform:none!important}</style></noscript>
 </head>
 <body class="subpage careers">
 <!-- 公式ロゴ(8LOGO_OL TE横字.AI をベクターのまま変換)。文字は currentColor で、暗い背景では白になる -->

@@ -71,6 +71,8 @@ site/
 | ラインアニメーション | 自動（見出しの短い線、棒グラフ） | `.sec-title` / `.cr-title` / Portfolio のグラフ |
 | ページ遷移 | CSS の `@view-transition`（対応ブラウザのみ。WordPress でもそのまま効く） | 全ページ |
 
+動きの保険（2026-12-18 追加）: 各ページの `<head>` に短いスクリプトと `<noscript>` を入れてあります。`main.js` が読めない・途中で止まった場合（最後の `window.TE_MOTION = true` まで届かない場合）は、ページの読み込み完了時（遅くとも4秒後）にすべてのセクションを表示します。JavaScript が無効でも本文は表示されます。WordPress のテーマにするときも、この `<head>` の数行は残してください。
+
 よくある更新:
 - ニュース追加 → `data/news.json` の先頭に追加
 - 住所・会社情報 → `index.html` と `sourcing.html` のフッター、`404.html` は会社情報なし

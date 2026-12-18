@@ -32,6 +32,9 @@
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+::selection { background: rgba(210, 70, 28, .18); }
+/* カウントアップ中に桁幅が揺れないように */
+[data-count] { font-variant-numeric: tabular-nums; }
 body {
   font-family: var(--jp);
   color: var(--ink);
@@ -182,6 +185,7 @@ section { padding: 88px 0; }
 .hero {
   position: relative;
   height: 100vh;
+  height: 100svh; /* スマホのアドレスバーで下端（3つの数字）が隠れないように */
   min-height: 640px;
   padding: 0;
   overflow: hidden;
