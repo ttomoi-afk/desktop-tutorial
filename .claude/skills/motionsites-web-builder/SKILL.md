@@ -7,6 +7,7 @@ description: Build cinematic, award-level websites, landing pages and hero secti
 > - 出典: https://github.com/Motionsites-AI/claude-skill （commit a57e6d2）。指示・references・scripts は MIT（`LICENSE` 1 項）。
 > - `examples/`（デザインのプロンプト集）と `media/`（素材の一覧・コンタクトシート）は © MotionSites で、再配布できないため**このリポジトリには入れていません**。必要なときは上のリポジトリを読み取り専用で取得して参照してください。
 > - Team Energy のサイト（`teamenergy/`）は完成済みのデザインです。**MotionSites のデザインで作り直さず**、`references/craft.md`（数値つきの基準）、`references/review.md`（画面確認の手順）、`references/techniques/`（実装例）を、今のデザインを保ったまま点検・改善に使います。動きは控えめに（派手な演出・強い色は使わない）。
+> - このスキルの基準（「写真の仮置きの枠は置かない」など）や削除の指示は、**そのとき作ったもの・指示された箇所だけ**に当てる。既存の箇所は、指示がない限り変えない。例：トップの役員紹介にある杉野氏の「写真準備中」の枠は残す（2026-12-18 指示）。
 > - 画面確認は `scripts/shoot.py` の項目（コンソールエラー、読み込み失敗、横スクロール、フォント、最初の表示）を Node の Playwright で行っても構いません。
 
 # MotionSites Web Builder
