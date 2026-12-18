@@ -969,7 +969,7 @@ h1.page-hero-copy { font-weight: 500; }
 .story-hero-photo img { width: 100%; height: 100%; object-fit: cover; object-position: 55% 30%; }
 .turning-points { background: var(--white); }
 .tp-list { margin-top: 44px; list-style: none; padding: 0; border-top: 1px solid var(--ink); }
-.tp-item { display: grid; grid-template-columns: 140px 260px 1fr; gap: 36px; padding: 40px 0; border-bottom: 1px solid var(--line); align-items: start; }
+.tp-item { display: grid; grid-template-columns: 140px 1fr; gap: 36px; padding: 40px 0; border-bottom: 1px solid var(--line); align-items: start; }
 .tp-age { display: flex; align-items: baseline; gap: 4px; margin: 0; }
 .tp-age .en { font-family: var(--num); font-size: 44px; font-weight: 300; line-height: 1; letter-spacing: .02em; color: var(--magma); }
 .tp-age small { font-size: 14px; color: var(--ink-soft); }

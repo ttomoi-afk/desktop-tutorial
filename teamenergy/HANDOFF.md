@@ -1,6 +1,6 @@
 # Team Energy コーポレートサイト 引き継ぎ資料（エンジニア向け）
 
-最終更新: 2026-11-05　／　作成: Claude Code（Team Energy 友井との作業セッション）
+最終更新: 2026-12-18　／　作成: Claude Code（Team Energy 友井との作業セッション）
 
 ## 1. 何を渡すか
 
@@ -16,10 +16,8 @@
 site/
   index.html             トップ（Concept / Group / Portfolio / People / News / M&A導線）
   sourcing.html          M&A・事業承継ページ（問い合わせ窓口を含む）
-  story.html             代表 中村誠司の経営人生（冒頭メッセージ・6つの転機・結び）
+  story.html             代表 中村誠司の経営人生（冒頭メッセージ・6つの転機・結び）。転機の写真枠は削除済み
   message.html           代表メッセージ（経営者候補向け）
-  careers.html           採用情報（求める人物像・仕事の例・働き方・Wantedly への入口）
-  challenge.html         経営者として事業に挑む（2つの入口・求める経営者像・提供するもの・最初の一歩）。採用ページではなく、事業への挑戦の入口として書く
   cases/teshikaga.html   事例ページ（弟子屈チャレンジ）
   404.html               Not Found（パスはドメイン直下からの絶対パス）
   robots.txt / sitemap.xml
@@ -32,6 +30,8 @@ site/
   data/news.json         News の内容（JSON を書き換えるだけで更新できる）
   data/stories.json      Stories の内容
 ```
+
+**公開を保留しているページ（2026-12-18〜）：** `careers.html`（採用情報）と `challenge.html`（経営者として事業に挑む）は、今回の更新では公開しません。ファイルはリポジトリに残していますが、`site/` には入れていません（`tools/build-dist.sh` で除外。採用ページ用のイラスト `assets/img/careers/` も除外）。各ページのメニュー・フッター・ボタンからのリンクと `sitemap.xml` の記載も外してあります。公開するときは、2026-12-18 のコミット（"Hold the recruiting pages"）を戻すとリンクが元に戻ります。
 
 技術要件:
 - フレームワーク・ビルドツールなし。HTML / CSS / JavaScript（ES5 相当）のみ。
@@ -110,7 +110,6 @@ site/
 ## 6. 未確定・要確認（友井に確認）
 
 - 杉野氏の写真（現在「写真準備中」）
-- story.html の6つの転機の写真（当時の写真・事業資料・製品写真・現場写真。今は「写真準備中」の枠）
 - careers.html の「Wantedly で話を聞きに行く」ボタンの URL（Wantedly の募集公開後に設定。docs/wantedly/Wantedly_募集原稿.md）
 - challenge.html の相談窓口（メールアドレスまたはフォーム。今は「公開時に掲載」の一文）
 - story.html の年数・数字（起業年 1993/1994/1995 の揺れ、58歳、約75社、売上10億円・200億円、特許件数）は本人・社内資料で確定

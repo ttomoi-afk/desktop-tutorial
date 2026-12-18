@@ -9,11 +9,13 @@ OUT=dist/site
 rm -rf dist
 mkdir -p "$OUT"
 
-FILES=(index.html sourcing.html story.html message.html challenge.html careers.html 404.html robots.txt sitemap.xml)
+# challenge.html と careers.html（採用関連）は公開を保留中。ファイルは残し、公開用一式には入れない
+FILES=(index.html sourcing.html story.html message.html 404.html robots.txt sitemap.xml)
 DIRS=(assets cases data)
 
 for f in "${FILES[@]}"; do cp "$f" "$OUT/"; done
 for d in "${DIRS[@]}"; do cp -R "$d" "$OUT/"; done
+rm -rf "$OUT/assets/img/careers"   # 採用ページ用のイラスト（保留中）
 
 # 内部リンク・画像の参照切れを確認（外部URL・mailto・#だけのリンクは対象外）
 python3 - "$OUT" <<'PY'
