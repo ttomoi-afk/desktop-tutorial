@@ -10,7 +10,8 @@ rm -rf dist
 mkdir -p "$OUT"
 
 # challenge.html と careers.html（採用関連）は公開を保留中。ファイルは残し、公開用一式には入れない
-FILES=(index.html sourcing.html story.html message.html 404.html robots.txt sitemap.xml)
+# story.html（代表の経営人生）も公開を保留中（2026-12-21 指示: 今回の更新は代表メッセージのみ）。ファイルは残す
+FILES=(index.html sourcing.html message.html 404.html robots.txt sitemap.xml)
 DIRS=(assets cases data)
 
 for f in "${FILES[@]}"; do cp "$f" "$OUT/"; done
