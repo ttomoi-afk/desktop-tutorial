@@ -965,6 +965,9 @@ body.is-scrolled:not(.on-dark-hero) .header { background: rgba(255,255,255,.86);
 /* Story / Message / Recruit（2026-11-24）。トップ・M&Aページと同じ部品で世界観を揃える */
 .page-hero-eyebrow { font-family: var(--en); font-size: 14px; font-weight: 600; letter-spacing: .24em; text-transform: uppercase; color: var(--magma); }
 .page-hero-eyebrow + .page-hero-copy { margin-top: 20px; }
+/* 肩書「Team Energy Group CEO」は大文字にせず、表記どおりに出す */
+.page-hero-eyebrow .as-written { text-transform: none; }
+.page-hero-eyebrow .keep { display: inline-block; }  /* スマホで名前の途中で折り返さない */
 h1.page-hero-copy { font-weight: 500; }
 .story-hero-grid { display: grid; grid-template-columns: 7fr 5fr; gap: 56px; align-items: center; }
 .story-lead { max-width: none; line-height: 2.1; }

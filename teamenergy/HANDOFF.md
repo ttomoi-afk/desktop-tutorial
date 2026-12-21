@@ -1,6 +1,6 @@
 # Team Energy コーポレートサイト 引き継ぎ資料（エンジニア向け）
 
-最終更新: 2026-12-18　／　作成: Claude Code（Team Energy 友井との作業セッション）
+最終更新: 2026-12-21　／　作成: Claude Code（Team Energy 友井との作業セッション）
 
 ## 1. 何を渡すか
 
@@ -108,6 +108,7 @@ site/
 - `https://teamenergy.co.jp/sitemap.xml` を Google Search Console に登録
 - OGP 画像 `assets/img/ogp.jpg`（1200×630）、apple-touch-icon（180×180）あり
 - スマホ（390px）とPC（1440px）で全ページ表示確認済み。横スクロールなし
+- 中村氏の肩書は「Team Energy Group CEO」に統一（2026-12-21 指示）。署名・役員紹介・会社概要・ページタイトルなど、名前に肩書を添える箇所はすべてこの表記。見出し（eyebrow）は大文字表示の書式なので、肩書部分は `<span class="as-written">` で表記どおりに出している。「代表メッセージ」などのページ名はそのまま
 
 ## 6. 未確定・要確認（友井に確認）
 
