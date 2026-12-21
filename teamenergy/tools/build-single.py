@@ -67,5 +67,16 @@ classes = re.search(r'class="([^"]*)"', body_class)
 if classes and classes.group(1).split():
     # 先に空の要素を1つ置く(これで必ず <body> ができてからスクリプトが走る)
     body = '<span hidden></span><script>document.body.classList.add(' + ', '.join(json.dumps(c) for c in classes.group(1).split()) + ');</script>\n' + body
-out.write_text(head_clean + '\n' + body)
+# 完全な HTML 文書として書き出す(Artifact の公開ツールは <!DOCTYPE html> から始まる文書を求める)
+search = {
+    'index.html': 'Team Energy株式会社のコーポレートサイトのトップページのプレビュー。グループの考え方、事業領域、ポートフォリオ、経営陣、ニュースを縦にスクロールして読む。白地に明朝体、マグマ色のアクセントと動画のヒーロー。会社概要、企業サイト、ホームページ。',
+    'message.html': 'Team Energy株式会社の代表メッセージのページのプレビュー。経営者候補に向けた代表の文章を読む。白地に明朝体の読み物のページ。CEOメッセージ、トップメッセージ。',
+    'sourcing.html': 'Team Energy株式会社のM&Aのページのプレビュー。仲介会社や事業者に向けて事業承継・M&Aの考え方と相談窓口を案内する。白地に明朝体、罫線で区切ったセクション。M&A窓口、事業承継。',
+    'cases/teshikaga.html': '北海道弟子屈町での取り組みを紹介する事例ページのプレビュー。写真と年表で経緯をたどる。写真のヒーローと罫線の年表。導入事例、地域連携。',
+}
+head_clean = re.sub(r'(<title>.*?</title>)', lambda m: m.group(1) + ('\n<meta name="claude:search" content="' + search[page] + '">' if page in search else ''), head_clean, count=1)
+doc = ('<!DOCTYPE html>\n<html lang="ja">\n<head>\n<meta charset="utf-8">\n'
+       '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+       + head_clean + '\n</head>\n<body>\n' + body + '\n</body>\n</html>\n')
+out.write_text(doc)
 print(out, f'{out.stat().st_size/1024/1024:.1f} MB')
