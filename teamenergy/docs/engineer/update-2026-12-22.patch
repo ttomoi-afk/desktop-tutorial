@@ -1,0 +1,713 @@
+diff --git a/assets/main.js b/assets/main.js
+index a52a874..314592f 100644
+--- a/assets/main.js
++++ b/assets/main.js
+@@ -1,7 +1,9 @@
+-/* Team Energy トップページ
++/* Team Energy 全ページ共通
+    - ヒーローのキャプション切り替え
+    - スクロールフェードイン / ナビ開閉
++   - 見出しのスプリットテキスト / 読了バー / 視差 / 写真のゆっくりしたズーム
+    - NEWS / STORIES を data/*.json から描画
++   動きはすべて prefers-reduced-motion: reduce で無効になる
+ */
+ (function () {
+   'use strict';
+@@ -25,11 +27,59 @@
+   /* ---------- フェードイン ---------- */
+   var io = new IntersectionObserver(function (entries) {
+     entries.forEach(function (e) {
+-      if (e.isIntersecting) { e.target.classList.add('is-visible'); io.unobserve(e.target); }
++      if (e.isIntersecting) {
++        e.target.classList.add('is-visible'); io.unobserve(e.target);
++        /* 順に出し終えたら遅延を外す(ホバーの動きが遅れないように) */
++        var t = e.target;
++        setTimeout(function () { t.querySelectorAll('.stg').forEach(function (g) { g.classList.add('stg-done'); }); }, 1900);
++      }
+     });
+   }, { threshold: 0.12 });
+   document.querySelectorAll('.fadein').forEach(function (el) { io.observe(el); });
+ 
++  /* ---------- 見えたら is-in を付ける(スプリットテキスト、写真のズーム) ---------- */
++  var vio = new IntersectionObserver(function (entries) {
++    entries.forEach(function (e) {
++      if (e.isIntersecting) { e.target.classList.add('is-in'); vio.unobserve(e.target); }
++    });
++  }, { threshold: 0.3 });
++  document.querySelectorAll('.kenburns').forEach(function (el) { vio.observe(el); });
++
++  /* ---------- スプリットテキスト: data-split の見出しを1字ずつ下から出す ----------
++     文字を span に分ける。読み上げ用に元の文を aria-label に残す。句読点は前の字と同じ箱に入れて行頭に来ないようにする */
++  if (!reduceMotion) {
++    document.querySelectorAll('[data-split]').forEach(function (el) {
++      var label = el.textContent.replace(/\s+/g, ' ').trim();
++      var n = 0;
++      (function walk(node) {
++        Array.prototype.slice.call(node.childNodes).forEach(function (c) {
++          if (c.nodeType === 3) {
++            var frag = document.createDocumentFragment(), txt = c.textContent.replace(/\n\s*/g, ''), i = 0;
++            while (i < txt.length) {
++              var ch = txt.charAt(i); i++;
++              if (ch === ' ') { frag.appendChild(document.createTextNode(' ')); continue; }
++              while (i < txt.length && '、。」』）！？'.indexOf(txt.charAt(i)) > -1) { ch += txt.charAt(i); i++; }
++              var box = document.createElement('span'), inner = document.createElement('span');
++              box.className = 'sp-c'; box.setAttribute('aria-hidden', 'true');
++              inner.textContent = ch; inner.style.transitionDelay = (n * 0.04).toFixed(2) + 's'; n++;
++              box.appendChild(inner); frag.appendChild(box);
++            }
++            node.replaceChild(frag, c);
++          } else if (c.nodeType === 1 && c.tagName !== 'BR') { walk(c); }
++        });
++      })(el);
++      el.setAttribute('aria-label', label);
++      el.classList.add('is-split');
++      vio.observe(el);
++    });
++  }
++
++  /* ---------- 読了バー: 読んだ割合を上端の線で示す ---------- */
++  var readBar = document.createElement('div');
++  readBar.className = 'read-bar'; readBar.setAttribute('aria-hidden', 'true');
++  document.body.appendChild(readBar);
++  var parallaxEls = document.querySelectorAll('[data-parallax]');
++
+   /* ---------- ナビ ---------- */
+   var toggle = document.querySelector('.nav-toggle');
+   if (toggle) {
+@@ -69,6 +119,13 @@
+     ticking = false;
+     var y = window.scrollY;
+     document.body.classList.toggle('is-scrolled', y > 40);
++    var max = document.documentElement.scrollHeight - window.innerHeight;
++    readBar.style.transform = 'scaleX(' + (max > 0 ? Math.min(1, y / max) : 0).toFixed(4) + ')';
++    if (!reduceMotion) {
++      parallaxEls.forEach(function (el) {
++        if (y < window.innerHeight * 1.5) el.style.transform = 'translateY(' + (y * parseFloat(el.getAttribute('data-parallax'))).toFixed(1) + 'px)';
++      });
++    }
+     if (darkHero) {
+       var h = darkHero.offsetHeight;
+       document.body.classList.toggle('on-dark-hero', y < h - 72);
+@@ -161,4 +218,7 @@
+       }).join('');
+     });
+   }
++
++  /* 最後まで動いた印。これが無いと、各ページの <head> の保険が本文をすべて表示する */
++  window.TE_MOTION = true;
+ })();
+diff --git a/assets/style.css b/assets/style.css
+index 4fa09fd..09d4176 100644
+--- a/assets/style.css
++++ b/assets/style.css
+@@ -32,6 +32,9 @@
+ 
+ * { margin: 0; padding: 0; box-sizing: border-box; }
+ html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
++::selection { background: rgba(210, 70, 28, .18); }
++/* カウントアップ中に桁幅が揺れないように */
++[data-count] { font-variant-numeric: tabular-nums; }
+ body {
+   font-family: var(--jp);
+   color: var(--ink);
+@@ -136,7 +139,7 @@ section { padding: 88px 0; }
+ /* 公式ロゴ(横組み)。縦横比は AI データのまま(548.73:66.42)。高さだけ指定する */
+ .logo-h { display: block; height: 40px; width: 330px; color: inherit; }
+ .gnav { display: flex; align-items: center; gap: 40px; }
+-.gnav ul { display: flex; gap: 28px; }
++.gnav ul { display: flex; gap: 22px; }
+ .gnav a { font-family: var(--en); font-size: 15px; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; position: relative; padding: 4px 0; }
+ .gnav a::after { content: ""; position: absolute; left: 0; bottom: 0; width: 0; height: 1px; background: var(--magma); transition: width .3s; }
+ .gnav a:hover::after { width: 100%; }
+@@ -152,8 +155,15 @@ section { padding: 88px 0; }
+ .nav-toggle i::before { top: -8px; left: 0; }
+ .nav-toggle i::after { top: 8px; left: 0; }
+ 
+-@media (max-width: 1023px) {
+-  .header { padding: 20px 20px; mix-blend-mode: normal; }
++/* ナビ項目が増えたため、1440px 以下は文字間を詰め、1279px 以下はハンバーガーに切り替える */
++@media (max-width: 1440px) {
++  .gnav { gap: 24px; }
++  .gnav ul { gap: 16px; }
++  .gnav a { font-size: 14px; letter-spacing: .12em; }
++  .logo-h { height: 34px; width: 281px; }
++}
++@media (max-width: 1279px) {
++  .header { padding: 20px 24px; mix-blend-mode: normal; }
+   .logo-h { height: 30px; width: 248px; }
+   .nav-toggle { display: block; }
+   .gnav {
+@@ -175,6 +185,7 @@ section { padding: 88px 0; }
+ .hero {
+   position: relative;
+   height: 100vh;
++  height: 100svh; /* スマホのアドレスバーで下端（3つの数字）が隠れないように */
+   min-height: 640px;
+   padding: 0;
+   overflow: hidden;
+@@ -527,7 +538,7 @@ body.is-scrolled:not(.on-dark-hero) .header { background: rgba(255,255,255,.86);
+   padding-top: 24px;
+ }
+ .footer-logo .logo-h { height: 34px; width: 281px; }
+-.footer-links { display: flex; gap: 28px; }
++.footer-links { display: flex; flex-wrap: wrap; gap: 12px 28px; }
+ .footer-links a { font-family: var(--en); font-size: 15px; font-weight: 600; letter-spacing: .16em; color: var(--ink-soft); }
+ .footer-links a:hover { color: var(--magma); }
+ .copyright { font-family: var(--en); font-size: 15px; font-weight: 500; letter-spacing: .12em; color: var(--ink-faint); text-align: right; line-height: 1.6; }
+@@ -950,3 +961,281 @@ body.is-scrolled:not(.on-dark-hero) .header { background: rgba(255,255,255,.86);
+ /* Portfolio 詳細版(2026-11-04): 100億円の基準線、社名リンク */
+ .pf-name a { display: inline-flex; align-items: center; gap: 8px; }
+ .pf-ext { width: 9px; height: 9px; border-top: 1.5px solid currentColor; border-right: 1.5px solid currentColor; transform: rotate(45deg); opacity: .6; }
++
++/* Story / Message / Recruit（2026-11-24）。トップ・M&Aページと同じ部品で世界観を揃える */
++.page-hero-eyebrow { font-family: var(--en); font-size: 14px; font-weight: 600; letter-spacing: .24em; text-transform: uppercase; color: var(--magma); }
++.page-hero-eyebrow + .page-hero-copy { margin-top: 20px; }
++/* 肩書「Team Energy Group CEO」は大文字にせず、表記どおりに出す */
++.page-hero-eyebrow .as-written { text-transform: none; }
++.page-hero-eyebrow .keep { display: inline-block; }  /* スマホで名前の途中で折り返さない */
++h1.page-hero-copy { font-weight: 500; }
++.story-hero-grid { display: grid; grid-template-columns: 7fr 5fr; gap: 56px; align-items: center; }
++.story-lead { max-width: none; line-height: 2.1; }
++.story-sign { margin-top: 20px; font-size: 14px; letter-spacing: .08em; color: var(--ink-soft); }
++.story-hero-photo { margin: 0; aspect-ratio: 4 / 3; overflow: hidden; background: var(--paper); }
++.story-hero-photo img { width: 100%; height: 100%; object-fit: cover; object-position: 55% 30%; }
++.turning-points { background: var(--white); }
++.tp-list { margin-top: 44px; list-style: none; padding: 0; border-top: 1px solid var(--ink); }
++.tp-item { display: grid; grid-template-columns: 140px 1fr; gap: 36px; padding: 40px 0; border-bottom: 1px solid var(--line); align-items: start; }
++.tp-age { display: flex; align-items: baseline; gap: 4px; margin: 0; }
++.tp-age .en { font-family: var(--num); font-size: 44px; font-weight: 300; line-height: 1; letter-spacing: .02em; color: var(--magma); }
++.tp-age small { font-size: 14px; color: var(--ink-soft); }
++.tp-photo { aspect-ratio: 4 / 3; display: flex; align-items: center; justify-content: center; border: 1px dashed var(--ink-faint); background: var(--paper); font-size: 13px; letter-spacing: .1em; color: var(--ink-faint); }
++.tp-photo img { width: 100%; height: 100%; object-fit: cover; }
++.tp-body h3 { font-size: 22px; font-weight: 500; letter-spacing: .06em; line-height: 1.5; }
++.tp-body p { margin-top: 14px; font-size: 15px; line-height: 1.95; color: var(--ink-soft); }
++.btn-row { display: flex; flex-wrap: wrap; gap: 16px 40px; }
++.join .btn { border-color: rgba(255,255,255,.6); }
++.join .btn:hover { color: var(--magma); border-color: var(--magma); }
++.member-links { margin-top: 32px; }
++.message { background: var(--white); }
++.msg-body { max-width: 760px; }
++.msg-body p { font-size: 16px; line-height: 2.2; }
++.msg-body p + p { margin-top: 28px; }
++.msg-lead { font-size: clamp(20px, 2vw, 26px) !important; font-weight: 500; line-height: 1.8 !important; letter-spacing: .06em; }
++.msg-close { font-size: clamp(18px, 1.8vw, 22px) !important; font-weight: 500; line-height: 1.8 !important; letter-spacing: .06em; }
++.msg-sign { margin-top: 48px !important; font-size: 15px !important; letter-spacing: .08em; color: var(--ink-soft); }
++.message .sec-btn { margin-top: 56px; }
++.doors { background: var(--paper); }
++.door-grid { margin-top: 36px; display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
++.door { padding: 36px 32px 40px; background: var(--white); border: 1px solid var(--line); }
++.door-num { font-family: var(--en); font-size: 15px; font-weight: 600; letter-spacing: .2em; color: var(--magma); }
++.door h3 { margin-top: 14px; font-size: 22px; font-weight: 500; letter-spacing: .06em; line-height: 1.5; }
++.door p { margin-top: 16px; font-size: 15px; line-height: 1.9; color: var(--ink-soft); }
++.door-note { margin-top: 24px; font-size: 15px; color: var(--ink-soft); }
++.why-grid.cols-4 { grid-template-columns: repeat(4, 1fr); }
++.offer { background: var(--white); }
++.voice { background: var(--paper); padding-top: 0; }
++.quote-block { margin: 0; padding: 44px 48px; background: var(--white); border-left: 2px solid var(--magma); }
++.quote-block p { font-size: clamp(18px, 1.8vw, 22px); font-weight: 500; line-height: 1.9; letter-spacing: .06em; }
++.quote-block footer { margin-top: 20px; font-size: 14px; color: var(--ink-soft); }
++.quote-block footer a { border-bottom: 1px solid var(--line); }
++.quote-block footer a:hover { color: var(--magma); border-color: var(--magma); }
++.apply-note { color: rgba(255,255,255,.5); font-size: 14px; }
++@media (max-width: 1023px) {
++  .story-hero-grid { grid-template-columns: 1fr; gap: 32px; }
++  .story-hero-photo { max-width: 480px; }
++  .tp-item { grid-template-columns: 110px 1fr; gap: 24px 28px; }
++  .tp-photo { grid-column: 2; max-width: 360px; }
++  .tp-body { grid-column: 2; }
++  .why-grid.cols-4 { grid-template-columns: 1fr 1fr; }
++}
++@media (max-width: 767px) {
++  .tp-item { grid-template-columns: 1fr; gap: 16px; padding: 28px 0; }
++  .tp-photo, .tp-body { grid-column: auto; }
++  .door-grid { grid-template-columns: 1fr; }
++  .why-grid.cols-4 { grid-template-columns: 1fr; }
++  .quote-block { padding: 28px 24px; }
++}
++
++/* ---------- Careers（2026-12-01 改）: 採用ページ。サイトの暖色を基調に、淡い桃色と丸みで柔らかく見せる ---------- */
++body.careers { --peach: #fbeade; --peach-deep: #f3cdb8; --cream: #fdf9f4; background: var(--cream); }
++.careers main section { padding: 0; }
++.cr-title { font-family: var(--en); font-weight: 500; font-size: clamp(40px, 5.6vw, 76px); line-height: 1.05; letter-spacing: .04em; color: var(--ink); }
++.cr-title::after { content: ""; display: block; width: 44px; height: 2px; margin-top: 18px; background: var(--magma); }
++.cr-sub { margin-top: 16px; font-size: 17px; font-weight: 500; letter-spacing: .1em; }
++.cr-lead { margin-top: 20px; max-width: 720px; font-size: 16px; line-height: 2.1; color: var(--ink-soft); }
++
++/* ヒーロー */
++.cr-hero { position: relative; padding: 132px 0 0 !important; background: var(--cream); overflow: hidden; }
++.cr-hero-en { margin-left: -.04em; font-family: var(--en); font-weight: 500; font-size: clamp(72px, 16.4vw, 238px); line-height: .9; letter-spacing: -.01em; white-space: nowrap; color: var(--peach-deep); }
++.cr-hero-grid { margin-top: 28px; display: grid; grid-template-columns: 7fr 5fr; align-items: stretch; }
++.cr-hero-body { padding: 12px 56px 80px 0; }
++.cr-tag { display: inline-block; padding: 5px 16px; border: 1px solid var(--magma); border-radius: 999px; color: var(--magma); font-size: 14px; font-weight: 500; letter-spacing: .2em; }
++.cr-hero-copy { margin-top: 20px; font-size: clamp(24px, 2.6vw, 36px); font-weight: 500; line-height: 1.6; letter-spacing: .08em; }
++.cr-hero-txt { margin-top: 22px; max-width: 600px; font-size: 16px; line-height: 2.1; color: var(--ink-soft); }
++.cr-jump { background: var(--peach); display: flex; flex-direction: column; justify-content: center; padding: 20px 40px; border-radius: 28px 0 0 0; margin-right: calc((100vw - min(100vw, var(--inner))) / -2 - var(--gutter)); padding-right: calc((100vw - min(100vw, var(--inner))) / 2 + var(--gutter)); }
++.cr-jump li + li { border-top: 1px solid var(--peach-deep); }
++.cr-jump a { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 26px 0; font-size: 21px; font-weight: 500; letter-spacing: .08em; line-height: 1.5; transition: color .3s; }
++.cr-jump a:hover { color: var(--magma); }
++.cr-jump small { display: block; font-family: var(--en); font-size: 13px; font-weight: 600; letter-spacing: .24em; color: var(--magma); }
++.cr-jump i, .cr-entry-btn i { flex: none; position: relative; width: 48px; height: 48px; border: 1px solid var(--magma); border-radius: 50%; color: var(--magma); background: var(--white); transition: background-color .3s, color .3s; }
++.cr-jump i::after, .cr-entry-btn i::after { content: ""; position: absolute; top: 50%; left: 50%; width: 8px; height: 8px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translate(-50%, -70%) rotate(45deg); }
++.cr-jump a:hover i { background: var(--magma); color: var(--white); }
++
++/* はじめのメッセージ */
++.cr-manifesto { background: var(--peach); padding: 104px 0 !important; }
++.cr-manifesto-grid { display: grid; grid-template-columns: 6fr 6fr; gap: 64px; align-items: center; }
++.cr-manifesto-copy { font-size: clamp(30px, 4.2vw, 56px); font-weight: 500; line-height: 1.6; letter-spacing: .08em; }
++.cr-manifesto-txt p { font-size: 17px; line-height: 2.3; letter-spacing: .1em; }
++.cr-manifesto-txt p + p { margin-top: 24px; }
++.cr-manifesto-txt .cr-manifesto-last { color: var(--magma); font-size: 20px; font-weight: 500; }
++
++/* 募集職種 */
++.cr-positions { padding: 112px 0 !important; background: var(--paper); }
++.cr-pos { margin-top: 52px; padding: 56px 56px 60px; background: var(--white); border-radius: 24px; scroll-margin-top: 100px; }
++.cr-pos + .cr-pos { margin-top: 36px; }
++.cr-pos-label { display: flex; align-items: baseline; gap: 16px; font-size: 20px; font-weight: 500; letter-spacing: .1em; }
++.cr-pos-label .en { font-size: 16px; font-weight: 600; letter-spacing: .2em; color: var(--magma); }
++.cr-pos-label small { align-self: center; padding: 2px 12px; border: 1px solid var(--magma); border-radius: 999px; color: var(--magma); font-size: 13px; font-weight: 500; letter-spacing: .14em; }
++.cr-pos-copy { margin-top: 20px; font-size: clamp(28px, 3.8vw, 50px); font-weight: 500; line-height: 1.55; letter-spacing: .08em; }
++.cr-pos-copy em { font-style: normal; color: var(--magma); }
++.cr-pos-desc { margin-top: 22px; max-width: 780px; font-size: 16px; line-height: 2.1; color: var(--ink-soft); }
++.cr-spec { margin-top: 40px; display: grid; grid-template-columns: 150px 1fr; border-top: 1px solid var(--line); }
++.cr-spec dt { display: flex; align-items: center; justify-content: center; padding: 20px 12px; background: var(--cream); font-size: 15px; font-weight: 500; letter-spacing: .12em; border-bottom: 1px solid var(--line); }
++.cr-spec dd { padding: 22px 0 22px 36px; border-bottom: 1px solid var(--line); font-size: 16px; line-height: 1.9; }
++.cr-spec dd li + li { margin-top: 12px; }
++.cr-spec dd li b { display: block; font-weight: 500; }
++.cr-spec dd ul:not(.cr-dots) li { font-size: 15px; color: var(--ink-soft); }
++.cr-spec dd ul:not(.cr-dots) li b { font-size: 17px; color: var(--ink); }
++.cr-dots li { position: relative; padding-left: 20px; }
++.cr-dots li + li { margin-top: 6px; }
++.cr-dots li::before { content: ""; position: absolute; left: 0; top: .78em; width: 8px; height: 8px; border-radius: 50%; background: var(--magma); opacity: .75; }
++.cr-spec-note { margin-top: 14px; font-size: 14px; color: var(--ink-soft); }
++
++/* 料理人: イラスト(題字つきの1枚と、4つの場面) */
++.cr-pos-top { display: grid; grid-template-columns: 1fr 260px; gap: 48px; align-items: center; }
++.cr-pos-illust { margin: 0; }
++.cr-pos-illust img { width: 100%; height: auto; }
++.cr-scenes { margin-top: 36px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
++.cr-scenes figure { margin: 0; aspect-ratio: 1 / 1; border-radius: 16px; overflow: hidden; background: var(--cream); }
++.cr-scenes img { width: 100%; height: 100%; object-fit: cover; }
++.cr-scenes img.pos-top { object-position: 50% 24%; }
++.cr-scenes p { margin-top: 10px; font-size: 14px; line-height: 1.7; text-align: center; color: var(--ink-soft); }
++.cr-scenes-note { margin-top: 12px; font-size: 13px; color: var(--ink-faint); }
++.cr-scenes + .cr-scenes-note + .cr-spec { margin-top: 32px; }
++@media (max-width: 767px) {
++  .cr-pos-top { grid-template-columns: 1fr; gap: 20px; }
++  .cr-pos-illust { order: -1; max-width: 200px; }
++  .cr-scenes { margin-top: 24px; grid-template-columns: 1fr 1fr; gap: 12px; }
++  .cr-scenes figure { border-radius: 12px; }
++}
++
++/* 働き方 */
++.cr-real { padding: 112px 0 !important; background: var(--white); }
++.cr-real-grid { margin-top: 52px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
++.cr-real-item { padding: 36px 32px 40px; background: var(--cream); border-radius: 20px; }
++.cr-num { font-size: 48px; font-weight: 500; line-height: 1; letter-spacing: .04em; color: var(--magma); }
++.cr-real-item h3 { margin-top: 18px; font-size: 21px; font-weight: 500; line-height: 1.7; letter-spacing: .06em; }
++.cr-real-item p:not(.cr-num) { margin-top: 14px; font-size: 15px; line-height: 2; color: var(--ink-soft); }
++.cr-unfit { margin-top: 56px; padding: 44px 48px 40px; border: 1px solid var(--line); border-radius: 20px; }
++.cr-unfit h3 { font-size: 20px; font-weight: 500; letter-spacing: .08em; }
++.cr-unfit ul { margin-top: 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 0 48px; }
++.cr-unfit li { padding: 18px 0; border-top: 1px solid var(--line); }
++.cr-unfit strong { display: block; font-size: 16px; font-weight: 500; line-height: 1.7; }
++.cr-unfit span { display: block; margin-top: 4px; font-size: 14px; line-height: 1.8; color: var(--ink-soft); }
++.cr-unfit > p { margin-top: 4px; padding-top: 22px; border-top: 1px solid var(--line); font-size: 14px; color: var(--ink-soft); }
++
++/* マインド */
++.cr-mind { padding: 112px 0 !important; background: var(--paper); }
++.cr-mind-grid { margin-top: 48px; list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
++.cr-mind-grid li { padding: 34px 30px 36px; background: var(--white); border-radius: 20px; }
++.cr-mind-grid .en { font-size: 16px; font-weight: 600; letter-spacing: .2em; color: var(--magma); }
++.cr-mind-grid h3 { margin-top: 10px; font-size: 20px; font-weight: 500; line-height: 1.6; letter-spacing: .05em; }
++.cr-mind-grid p { margin-top: 10px; font-size: 15px; line-height: 1.95; color: var(--ink-soft); }
++.cr-mind-note { margin-top: 28px; font-size: 15px; color: var(--ink-soft); }
++
++/* 代表メッセージ */
++.cr-message { padding: 112px 0 !important; background: var(--white); }
++.cr-message-grid { margin-top: 52px; display: grid; grid-template-columns: 5fr 7fr; gap: 64px; align-items: start; }
++.cr-message-photo { margin: 0; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 20px; background: var(--paper); }
++.cr-message-photo img { width: 100%; height: 100%; object-fit: cover; object-position: 55% 30%; }
++.cr-message-copy { margin: 0; font-size: clamp(24px, 3vw, 38px); font-weight: 500; line-height: 1.7; letter-spacing: .08em; }
++.cr-message-body > p { margin-top: 22px; font-size: 16px; line-height: 2.1; color: var(--ink-soft); }
++.cr-say { margin-top: 26px; }
++.cr-say li { padding: 4px 0 4px 20px; border-left: 2px solid var(--magma); font-size: 16px; line-height: 1.95; }
++.cr-message-body > .cr-message-sign { margin-top: 26px; font-size: 14px; letter-spacing: .1em; color: var(--ink-soft); }
++.cr-message-body > .cr-src { margin-top: 24px; font-size: 13px; color: var(--ink-faint); }
++.cr-src a { border-bottom: 1px solid var(--line); }
++.cr-src a:hover { color: var(--magma); border-color: var(--magma); }
++
++/* エントリー */
++.cr-entry { padding: 0 0 112px !important; background: var(--white); }
++.cr-entry-box { padding: 64px 64px 56px; background: var(--peach); border-radius: 28px; }
++.cr-entry-en { font-family: var(--en); font-weight: 500; font-size: clamp(48px, 7vw, 96px); line-height: 1; letter-spacing: .04em; color: var(--magma); }
++.cr-entry-grid { margin-top: 24px; display: grid; grid-template-columns: 1fr auto; gap: 48px; align-items: end; }
++.cr-entry-copy { font-size: clamp(21px, 2.3vw, 30px); font-weight: 500; line-height: 1.7; letter-spacing: .08em; }
++.cr-entry-txt { margin-top: 14px; max-width: 640px; font-size: 16px; line-height: 2.1; color: var(--ink-soft); }
++.cr-entry-btn { display: inline-flex; align-items: center; gap: 24px; padding: 14px 16px 14px 36px; background: var(--magma); color: var(--white); border-radius: 999px; font-size: 17px; font-weight: 500; letter-spacing: .12em; transition: background-color .3s; }
++.cr-entry-btn i { border-color: var(--white); }
++.cr-entry-btn i::after { transform: translate(-70%, -50%) rotate(-45deg); }
++.cr-entry-btn:hover { background: var(--magma-deep); }
++.cr-entry-note { margin-top: 32px; font-size: 14px; color: var(--ink-soft); }
++.cr-entry-note a { border-bottom: 1px solid var(--ink-faint); }
++.cr-entry-note a:hover { color: var(--magma); border-color: var(--magma); }
++
++@media (max-width: 1023px) {
++  .cr-hero-grid { grid-template-columns: 1fr; }
++  .cr-hero-body { padding: 8px 0 44px; }
++  .cr-jump { margin: 0 calc(var(--gutter) * -1); padding: 12px var(--gutter); border-radius: 24px 24px 0 0; }
++  .cr-manifesto-grid, .cr-message-grid { grid-template-columns: 1fr; gap: 36px; }
++  .cr-message-photo { max-width: 520px; }
++  .cr-real-grid { grid-template-columns: 1fr; gap: 20px; }
++  .cr-mind-grid { grid-template-columns: 1fr 1fr; }
++}
++@media (max-width: 767px) {
++  .cr-hero { padding-top: 104px !important; }
++  .cr-hero-grid { margin-top: 16px; }
++  .cr-jump a { padding: 20px 0; font-size: 18px; }
++  .cr-jump i, .cr-entry-btn i { width: 42px; height: 42px; }
++  .cr-manifesto, .cr-positions, .cr-real, .cr-mind, .cr-message { padding: 68px 0 !important; }
++  .cr-manifesto-txt p { font-size: 15px; line-height: 2.2; letter-spacing: .06em; }
++  .cr-manifesto-txt .cr-manifesto-last { font-size: 18px; }
++  .cr-pos { margin-top: 32px; padding: 32px 20px 36px; border-radius: 18px; }
++  .cr-pos + .cr-pos { margin-top: 20px; }
++  .cr-spec { grid-template-columns: 1fr; border-top: 0; }
++  .cr-spec dt { justify-content: flex-start; padding: 8px 16px; border-bottom: 0; border-radius: 8px; }
++  .cr-spec dd { padding: 14px 0 24px; border-bottom: 0; }
++  .cr-real-grid { margin-top: 36px; }
++  .cr-real-item { padding: 28px 22px 30px; }
++  .cr-unfit { margin-top: 36px; padding: 28px 20px 24px; }
++  .cr-unfit ul { grid-template-columns: 1fr; }
++  .cr-mind-grid { grid-template-columns: 1fr; gap: 14px; margin-top: 36px; }
++  .cr-mind-grid li { padding: 26px 20px 28px; }
++  .cr-message-grid { margin-top: 36px; }
++  .cr-entry { padding-bottom: 68px !important; }
++  .cr-entry-box { padding: 40px 22px 36px; border-radius: 20px; }
++  .cr-entry-grid { grid-template-columns: 1fr; gap: 24px; }
++  .cr-entry-btn { justify-content: space-between; }
++}
++
++/* ---------- 動きの追加(2026-12-01): スプリットテキスト / 読了バー / ホバーで浮く / シャイン / ケンバーンズ / ページ遷移 ----------
++   どれも控えめに。prefers-reduced-motion: reduce では動かさない(スプリットテキストは main.js 側で分割しない) */
++.sp-c { display: inline-block; overflow: hidden; vertical-align: top; padding: .12em 0; margin: -.12em 0; }
++.sp-c > span { display: inline-block; transform: translateY(110%); transition: transform .9s cubic-bezier(.2,.7,.15,1); }
++.is-split.is-in .sp-c > span { transform: none; }
++.read-bar { position: fixed; top: 0; left: 0; right: 0; height: 3px; background: var(--magma); transform: scaleX(0); transform-origin: 0 50%; z-index: 70; pointer-events: none; }
++.kenburns { overflow: hidden; }
++.cr-entry-btn { position: relative; overflow: hidden; }
++.cr-entry-btn::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 38%; background: linear-gradient(100deg, rgba(255,255,255,0), rgba(255,255,255,.4), rgba(255,255,255,0)); transform: translateX(-140%) skewX(-18deg); pointer-events: none; }
++@keyframes te-shine { 0%, 55% { transform: translateX(-140%) skewX(-18deg); } 100% { transform: translateX(420%) skewX(-18deg); } }
++@keyframes te-vt-out { to { opacity: 0; } }
++@keyframes te-vt-in { from { opacity: 0; transform: translateY(10px); } }
++@media (prefers-reduced-motion: no-preference) {
++  /* ケンバーンズ: 写真にゆっくり寄る */
++  .kenburns img { transition: transform 16s cubic-bezier(.2,.5,.3,1); }
++  .kenburns.is-in img { transform: scale(1.09); }
++  /* シャイン: 応募ボタンに光を走らせる */
++  .cr-entry-btn::before { animation: te-shine 4.8s ease-in-out infinite; }
++  /* ラインアニメーション: 採用ページの見出しの下線も描くように出す */
++  .fadein .cr-title::after { width: 0; transition: width 1s cubic-bezier(.2,.7,.15,1) .25s; }
++  .fadein.is-visible .cr-title::after { width: 44px; }
++  /* 順に出し終えた後は遅延なし */
++  .fadein.is-visible .stg.stg-done > * { transition-delay: 0s; }
++  /* ページ遷移: ページの切り替えをやわらかくつなぐ(対応ブラウザのみ) */
++  @view-transition { navigation: auto; }
++  ::view-transition-old(root) { animation: te-vt-out .3s ease both; }
++  ::view-transition-new(root) { animation: te-vt-in .5s ease both; }
++}
++@media (hover: hover) and (prefers-reduced-motion: no-preference) {
++  /* ホバーで浮く: カードを少し持ち上げる */
++  .lift, .stg > .lift { transition: opacity .8s ease, transform .5s cubic-bezier(.2,.7,.15,1), box-shadow .5s ease; }
++  .lift:hover, .fadein.is-visible .stg > .lift:hover { transform: translateY(-6px); box-shadow: 0 20px 36px -20px rgba(110, 60, 35, .32); }
++}
++
++/* 採用ページの数字 */
++.cr-stats { margin-top: 72px; display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--peach-deep); }
++.cr-stat { padding: 28px 24px 0 0; }
++.cr-stat + .cr-stat { padding-left: 28px; border-left: 1px solid var(--peach-deep); }
++.cr-stat-num { display: flex; align-items: baseline; gap: 6px; font-family: var(--num); font-size: 56px; font-weight: 300; line-height: 1; letter-spacing: .02em; color: var(--magma); }
++.cr-stat-num small { font-family: var(--jp); font-size: 16px; font-weight: 500; letter-spacing: .08em; color: var(--ink); }
++.cr-stat-title { margin-top: 12px; font-size: 14px; line-height: 1.8; color: var(--ink-soft); }
++@media (max-width: 767px) {
++  .cr-stats { margin-top: 48px; grid-template-columns: 1fr 1fr; }
++  .cr-stat { padding: 22px 12px 22px 0; }
++  .cr-stat + .cr-stat { padding-left: 0; border-left: 0; }
++  .cr-stat:nth-child(even) { padding-left: 20px; border-left: 1px solid var(--peach-deep); }
++  .cr-stat:nth-child(n+3) { border-top: 1px solid var(--peach-deep); }
++  .cr-stat-num { font-size: 44px; }
++}
++
+diff --git a/cases/teshikaga.html b/cases/teshikaga.html
+index 934821b..eca1eb3 100644
+--- a/cases/teshikaga.html
++++ b/cases/teshikaga.html
+@@ -20,6 +20,9 @@
+ <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+ <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=Jost:wght@600&family=Shippori+Mincho:wght@400;500;700&display=swap" rel="stylesheet">
+ <link rel="stylesheet" href="../assets/style.css">
++<!-- 動きの保険: main.js が読めない・途中で止まったときも、本文を隠したままにしない -->
++<script>(function(){function s(){if(window.TE_MOTION)return;var d=document;if(d.body)d.body.classList.add('is-ready');var e=d.querySelectorAll('.fadein');for(var i=0;i<e.length;i++)e[i].classList.add('is-visible');}document.addEventListener('DOMContentLoaded',s);setTimeout(s,4000);})();</script>
++<noscript><style>.fadein,.fadein .stg>*,.hero-sub,.hero-caption,.hero-btn,.hero-scroll,.hero-stats{opacity:1!important;transform:none!important}.reveal>span{transform:none!important}</style></noscript>
+ </head>
+ <body class="subpage">
+ <!-- 公式ロゴ(8LOGO_OL TE横字.AI をベクターのまま変換)。文字は currentColor で、暗い背景では白になる -->
+@@ -33,6 +36,7 @@
+       <li><a href="../index.html#group">Group</a></li>
+       <li><a href="../index.html#results">Portfolio</a></li>
+       <li><a href="../index.html#people">People</a></li>
++      <li><a href="../message.html">Message</a></li>
+       <li><a href="../sourcing.html">M&amp;A</a></li>
+       <li><a href="../index.html#news">News</a></li>
+     </ul>
+@@ -48,7 +52,7 @@
+     <img class="case-hero-img" src="../assets/img/cases/teshikaga-mashu.jpg" alt="摩周湖と弟子屈の原野">
+     <div class="case-hero-inner sec-inner">
+       <p class="case-eyebrow en">Case Study — Regional Revitalization</p>
+-      <h1 class="case-title">摩周湖に最も近いホテルを、<br>地域の環境文化拠点へ。</h1>
++      <h1 class="case-title" data-split>摩周湖に最も近いホテルを、<br>地域の環境文化拠点へ。</h1>
+       <p class="case-sub">弟子屈チャレンジ株式会社 ／ Nature Base Hotel NUPPUKOTTE（旧 レラ摩周）<br>北海道川上郡弟子屈町</p>
+     </div>
+   </section>
+@@ -84,7 +88,7 @@
+         <li>
+           <p class="case-tl-year en">2012</p>
+           <h3>弟子屈との出会い</h3>
+-          <p>代表の中村誠司が、弟子屈町で開かれた「100km歩こうよ大会 in 摩周・屈斜路」に参加。地熱発電に取り組んでいたTeam Energyと、地熱資源を持つ弟子屈町との関係がここから始まります。</p>
++          <p>Team Energy Group CEOの中村誠司が、弟子屈町で開かれた「100km歩こうよ大会 in 摩周・屈斜路」に参加。地熱発電に取り組んでいたTeam Energyと、地熱資源を持つ弟子屈町との関係がここから始まります。</p>
+         </li>
+         <li>
+           <p class="case-tl-year en">2022</p>
+@@ -242,6 +246,7 @@
+       <p class="footer-logo"><svg class="logo-h" role="img" aria-label="Team Energy"><use href="#te-logo"/></svg></p>
+       <div class="footer-links">
+         <a href="../index.html">Home</a>
++        <a href="../message.html">Message</a>
+         <a href="../sourcing.html">M&amp;A</a>
+       </div>
+       <p class="copyright">&copy; Team Energy Co., Ltd.<br>All rights reserved.</p>
+diff --git a/index.html b/index.html
+index 7fe7397..c99fd4c 100644
+--- a/index.html
++++ b/index.html
+@@ -23,6 +23,9 @@
+ <link rel="stylesheet" href="https://use.typekit.net/XXXXXXX.css">
+ -->
+ <link rel="stylesheet" href="assets/style.css">
++<!-- 動きの保険: main.js が読めない・途中で止まったときも、本文を隠したままにしない -->
++<script>(function(){function s(){if(window.TE_MOTION)return;var d=document;if(d.body)d.body.classList.add('is-ready');var e=d.querySelectorAll('.fadein');for(var i=0;i<e.length;i++)e[i].classList.add('is-visible');}document.addEventListener('DOMContentLoaded',s);setTimeout(s,4000);})();</script>
++<noscript><style>.fadein,.fadein .stg>*,.hero-sub,.hero-caption,.hero-btn,.hero-scroll,.hero-stats{opacity:1!important;transform:none!important}.reveal>span{transform:none!important}</style></noscript>
+ </head>
+ <body>
+ <!-- 公式ロゴ(8LOGO_OL TE横字.AI をベクターのまま変換)。文字は currentColor で、暗い背景では白になる -->
+@@ -36,6 +39,7 @@
+       <li><a href="#group">Group</a></li>
+       <li><a href="#results">Portfolio</a></li>
+       <li><a href="#people">People</a></li>
++      <li><a href="message.html">Message</a></li>
+       <li><a href="sourcing.html">M&amp;A</a></li>
+       <li><a href="#news">News</a></li>
+     </ul>
+@@ -280,7 +284,7 @@
+           <span class="member-romaji en">Seiji Nakamura</span>
+         </div>
+         <div class="member-lead-body">
+-          <p class="member-role">代表取締役 グループCEO</p>
++          <p class="member-role">Team Energy Group CEO</p>
+           <h3 class="member-name">中村 誠司</h3>
+           <p class="member-bio">省エネ事業で株式会社メリックスを創業後、2004年に中央電力株式会社を設立。2012年にTeam Energy株式会社を設立。経営歴30年以上で58社を設立し、その多くを統合・廃止。その一方で、企業価値100億円規模の企業を4社創出し、レジル（旧 中央電力）を上場・売却まで導く。</p>
+           <!-- 年表と主な実績を一本化(2026-11-05)。レジルの売却は時期が未確認のため上場の行にまとめる -->
+@@ -295,6 +299,7 @@
+             <dt class="en">2024.04</dt><dd>レジル株式会社（旧 中央電力）が東証グロース市場に上場。その後、ベインキャピタルへ売却</dd>
+             <dt class="en">2025.08</dt><dd>ふるさと熱電株式会社をベースロードキャピタルへ売却</dd>
+           </dl>
++          <p class="member-links btn-row"><a class="btn" href="message.html">代表メッセージ</a></p>
+         </div>
+       </article>
+ 
+@@ -366,7 +371,7 @@
+       <dl class="company-info">
+         <dt>会社名</dt><dd>Team Energy株式会社<small>総称：Team Energy Group</small></dd>
+         <dt>設立</dt><dd>2012年5月</dd>
+-        <dt>代表者</dt><dd>中村 誠司(グループCEO)</dd>
++        <dt>代表者</dt><dd>Team Energy Group CEO　中村 誠司</dd>
+         <dt>拠点</dt><dd>本社：〒530-0011 大阪府大阪市北区大深町5-54 グラングリーン大阪パークタワー8階<br>東京オフィス：〒160-0014 東京都新宿区内藤町1-82 プルニエ</dd>
+         <dt>事業内容</dt><dd>事業育成・新規事業創出を軸に、複数事業をグループ各社にて展開</dd>
+       </dl>
+@@ -374,6 +379,8 @@
+     <div class="footer-bottom">
+       <p class="footer-logo"><svg class="logo-h" role="img" aria-label="Team Energy"><use href="#te-logo"/></svg></p>
+       <div class="footer-links">
++        <a href="message.html">Message</a>
++        <a href="sourcing.html">M&amp;A</a>
+       </div>
+       <p class="copyright">&copy; Team Energy Co., Ltd.<br>All rights reserved.</p>
+     </div>
+diff --git a/message.html b/message.html
+new file mode 100644
+index 0000000..89ef0f7
+--- /dev/null
++++ b/message.html
+@@ -0,0 +1,98 @@
++<!DOCTYPE html>
++<html lang="ja">
++<head>
++<meta charset="UTF-8">
++<meta name="viewport" content="width=device-width, initial-scale=1">
++<title>あなたの人生を懸ける仕事が、ここにある。代表メッセージ｜Team Energy株式会社</title>
++<meta name="description" content="私を超える経営者に出会いたい。Team Energy Group CEO 中村誠司から、挑戦する経営者候補へのメッセージ。">
++<meta name="format-detection" content="telephone=no">
++<meta property="og:type" content="article">
++<meta property="og:site_name" content="Team Energy株式会社">
++<meta property="og:title" content="あなたの人生を懸ける仕事が、ここにある。代表メッセージ｜Team Energy株式会社">
++<meta property="og:description" content="私を超える経営者に出会いたい。Team Energy Group CEO 中村誠司から、挑戦する経営者候補へのメッセージ。">
++<meta property="og:url" content="https://teamenergy.co.jp/message.html">
++<meta property="og:image" content="https://teamenergy.co.jp/assets/img/ogp.jpg">
++<meta name="twitter:card" content="summary_large_image">
++<link rel="canonical" href="https://teamenergy.co.jp/message.html">
++<link rel="icon" href="assets/logo-mark.svg" type="image/svg+xml">
++<link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
++<link rel="preconnect" href="https://fonts.googleapis.com">
++<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
++<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=Jost:wght@600&family=Shippori+Mincho:wght@400;500;700&display=swap" rel="stylesheet">
++<link rel="stylesheet" href="assets/style.css">
++<!-- 動きの保険: main.js が読めない・途中で止まったときも、本文を隠したままにしない -->
++<script>(function(){function s(){if(window.TE_MOTION)return;var d=document;if(d.body)d.body.classList.add('is-ready');var e=d.querySelectorAll('.fadein');for(var i=0;i<e.length;i++)e[i].classList.add('is-visible');}document.addEventListener('DOMContentLoaded',s);setTimeout(s,4000);})();</script>
++<noscript><style>.fadein,.fadein .stg>*,.hero-sub,.hero-caption,.hero-btn,.hero-scroll,.hero-stats{opacity:1!important;transform:none!important}.reveal>span{transform:none!important}</style></noscript>
++</head>
++<body class="subpage">
++<!-- 公式ロゴ(8LOGO_OL TE横字.AI をベクターのまま変換)。文字は currentColor で、暗い背景では白になる -->
++<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true"><symbol id="te-logo" viewBox="27.98 130.21 548.73 66.42"><defs><clipPath id="clip-0"><path clip-rule="nonzero" d="M 55 10 L 68.769531 10 L 68.769531 34 L 55 34 Z M 55 10 "/></clipPath><clipPath id="clip-1"><path clip-rule="nonzero" d="M 55 33 L 68.769531 33 L 68.769531 57 L 55 57 Z M 55 33 "/></clipPath><clipPath id="clip-2"><path clip-rule="nonzero" d="M 35 0.214844 L 59 0.214844 L 59 13 L 35 13 Z M 35 0.214844 "/></clipPath><clipPath id="clip-3"><path clip-rule="nonzero" d="M 35 54 L 59 54 L 59 66.628906 L 35 66.628906 Z M 35 54 "/></clipPath><clipPath id="clip-4"><path clip-rule="nonzero" d="M 11 0.214844 L 35 0.214844 L 35 13 L 11 13 Z M 11 0.214844 "/></clipPath><clipPath id="clip-5"><path clip-rule="nonzero" d="M 11 54 L 35 54 L 35 66.628906 L 11 66.628906 Z M 11 54 "/></clipPath><clipPath id="clip-6"><path clip-rule="nonzero" d="M 0.980469 10 L 14 10 L 14 34 L 0.980469 34 Z M 0.980469 10 "/></clipPath><clipPath id="clip-7"><path clip-rule="nonzero" d="M 0.980469 33 L 14 33 L 14 57 L 0.980469 57 Z M 0.980469 33 "/></clipPath><clipPath id="clip-8"><rect x="0" y="0" width="69" height="67"/></clipPath></defs><g transform="translate(27 130)"><g clip-path="url(#clip-0)"><path fill-rule="nonzero" fill="rgb(93.333435%, 71.372986%, 10.588074%)" fill-opacity="1" d="M 58.964844 10.0625 C 64.992188 16.023438 68.722656 24.210938 68.769531 33.253906 C 61.546875 32.226562 55.992188 26.152344 55.992188 18.792969 C 55.992188 15.515625 57.109375 12.5 58.964844 10.0625 "/></g><g clip-path="url(#clip-1)"><path fill-rule="nonzero" fill="rgb(34.509277%, 67.059326%, 21.176147%)" fill-opacity="1" d="M 68.769531 33.59375 C 68.722656 42.632812 64.988281 50.820312 58.964844 56.78125 C 57.109375 54.34375 55.992188 51.328125 55.992188 48.050781 C 55.992188 40.691406 61.546875 34.617188 68.769531 33.59375 "/></g><g clip-path="url(#clip-2)"><path fill-rule="nonzero" fill="rgb(85.490417%, 23.136902%, 11.764526%)" fill-opacity="1" d="M 58.71875 9.824219 C 56.230469 11.640625 53.152344 12.730469 49.808594 12.730469 C 42.292969 12.730469 36.09375 7.292969 35.050781 0.214844 C 44.277344 0.261719 52.636719 3.917969 58.71875 9.824219 "/></g><g clip-path="url(#clip-3)"><path fill-rule="nonzero" fill="rgb(10.195923%, 56.079102%, 23.136902%)" fill-opacity="1" d="M 49.808594 54.109375 C 53.152344 54.109375 56.230469 55.203125 58.71875 57.023438 C 52.636719 62.925781 44.277344 66.585938 35.050781 66.628906 C 36.097656 59.554688 42.296875 54.109375 49.808594 54.109375 "/></g><g clip-path="url(#clip-4)"><path fill-rule="nonzero" fill="rgb(83.529663%, 9.411621%, 13.33313%)" fill-opacity="1" d="M 34.703125 0.214844 C 33.65625 7.292969 27.457031 12.730469 19.945312 12.730469 C 16.597656 12.730469 13.523438 11.640625 11.035156 9.824219 C 17.117188 3.917969 25.472656 0.261719 34.703125 0.214844 "/></g><g clip-path="url(#clip-5)"><path fill-rule="nonzero" fill="rgb(11.372375%, 61.177063%, 78.823853%)" fill-opacity="1" d="M 19.945312 54.109375 C 27.457031 54.109375 33.65625 59.554688 34.703125 66.628906 C 25.476562 66.585938 17.117188 62.925781 11.035156 57.023438 C 13.523438 55.203125 16.597656 54.109375 19.945312 54.109375 "/></g><g clip-path="url(#clip-6)"><path fill-rule="nonzero" fill="rgb(7.843018%, 19.999695%, 36.862183%)" fill-opacity="1" d="M 10.789062 10.0625 C 12.644531 12.5 13.757812 15.515625 13.757812 18.792969 C 13.757812 26.152344 8.207031 32.226562 0.984375 33.253906 C 1.03125 24.210938 4.761719 16.023438 10.789062 10.0625 "/></g><g clip-path="url(#clip-7)"><path fill-rule="nonzero" fill="rgb(7.058716%, 43.920898%, 68.235779%)" fill-opacity="1" d="M 13.757812 48.050781 C 13.757812 51.328125 12.644531 54.34375 10.789062 56.785156 C 4.761719 50.824219 1.03125 42.632812 0.984375 33.59375 C 8.207031 34.617188 13.757812 40.691406 13.757812 48.050781 "/></g></g><path fill-rule="nonzero" fill="currentColor" fill-opacity="1" d="M 136.601562 147.296875 L 136.601562 190.976562 L 129.21875 190.976562 L 129.21875 147.296875 L 117.972656 147.296875 L 117.972656 140.078125 L 147.816406 140.078125 L 147.816406 147.296875 Z M 136.601562 147.296875 "/><path fill-rule="nonzero" fill="currentColor" fill-opacity="1" d="M 181.398438 147.296875 L 161.789062 147.296875 L 161.789062 159.527344 L 180.828125 159.527344 L 180.828125 166.746094 L 161.789062 166.746094 L 161.789062 183.757812 L 181.398438 183.757812 L 181.398438 190.976562 L 154.40625 190.976562 L 154.40625 140.078125 L 181.398438 140.078125 Z M 181.398438 147.296875 "/><path fill-rule="nonzero" fill="currentColor" fill-opacity="1" d="M 216.816406 171.394531 L 209.5625 154.085938 L 201.957031 171.394531 Z M 219.824219 178.613281 L 198.886719 178.613281 L 193.4375 190.976562 L 185.484375 190.976562 L 209.6875 136.878906 L 233.035156 190.976562 L 224.957031 190.976562 Z M 219.824219 178.613281 "/><path fill-rule="nonzero" fill="currentColor" fill-opacity="1" d="M 237.441406 190.976562 L 247.738281 136.253906 L 264.527344 175.8125 L 281.921875 136.253906 L 291.171875 190.976562 L 283.597656 190.976562 L 278.878906 160.25 L 264.402344 193.316406 L 250.332031 160.21875 L 245.074219 190.976562 Z M 237.441406 190.976562 "/><path fill-rule="nonzero" fill="currentColor" fill-opacity="1" d="M 348.542969 147.296875 L 328.933594 147.296875 L 328.933594 159.527344 L 347.972656 159.527344 L 347.972656 166.746094 L 328.933594 166.746094 L 328.933594 183.757812 L 348.542969 183.757812 L 348.542969 190.976562 L 321.550781 190.976562 L 321.550781 140.078125 L 348.542969 140.078125 Z M 348.542969 147.296875 "/><path fill-rule="nonzero" fill="currentColor" fill-opacity="1" d="M 358.238281 190.976562 L 358.238281 136.613281 L 393.910156 175.449219 L 393.910156 140.074219 L 401.292969 140.074219 L 401.292969 194.074219 L 365.621094 155.339844 L 365.621094 190.976562 Z M 358.238281 190.976562 "/><path fill-rule="nonzero" fill="currentColor" fill-opacity="1" d="M 440.003906 147.296875 L 420.394531 147.296875 L 420.394531 159.527344 L 439.433594 159.527344 L 439.433594 166.746094 L 420.394531 166.746094 L 420.394531 183.757812 L 440.003906 183.757812 L 440.003906 190.976562 L 413.011719 190.976562 L 413.011719 140.078125 L 440.003906 140.078125 Z M 440.003906 147.296875 "/><path fill-rule="nonzero" fill="currentColor" fill-opacity="1" d="M 457.082031 163.449219 L 459.425781 163.449219 C 466.414062 163.449219 469.910156 160.667969 469.910156 155.109375 C 469.910156 149.898438 466.511719 147.296875 459.710938 147.296875 L 457.082031 147.296875 Z M 466.269531 169.285156 L 481.414062 190.976562 L 472.382812 190.976562 L 458.410156 170.140625 L 457.082031 170.140625 L 457.082031 190.976562 L 449.699219 190.976562 L 449.699219 140.074219 L 458.347656 140.074219 C 464.8125 140.074219 469.480469 141.339844 472.351562 143.867188 C 475.519531 146.679688 477.101562 150.394531 477.101562 155.011719 C 477.101562 158.613281 476.109375 161.714844 474.125 164.304688 C 472.140625 166.898438 469.519531 168.558594 466.269531 169.285156 "/><path fill-rule="nonzero" fill="currentColor" fill-opacity="1" d="M 513.914062 164.472656 L 534.128906 164.472656 L 534.128906 166.152344 C 534.128906 169.976562 533.695312 173.359375 532.828125 176.304688 C 531.984375 179.03125 530.558594 181.578125 528.550781 183.953125 C 524.011719 189.273438 518.234375 191.933594 511.222656 191.933594 C 504.378906 191.933594 498.519531 189.359375 493.640625 184.21875 C 488.761719 179.054688 486.324219 172.855469 486.324219 165.625 C 486.324219 158.242188 488.804688 151.976562 493.765625 146.832031 C 498.730469 141.667969 504.769531 139.085938 511.886719 139.085938 C 515.710938 139.085938 519.28125 139.898438 522.597656 141.527344 C 525.765625 143.152344 528.878906 145.792969 531.941406 149.4375 L 526.683594 154.679688 C 522.667969 149.121094 517.78125 146.339844 512.015625 146.339844 C 506.839844 146.339844 502.5 148.195312 498.996094 151.910156 C 495.488281 155.558594 493.734375 160.128906 493.734375 165.625 C 493.734375 171.292969 495.6875 175.964844 499.597656 179.636719 C 503.25 183.042969 507.210938 184.746094 511.476562 184.746094 C 515.109375 184.746094 518.371094 183.472656 521.265625 180.921875 C 524.160156 178.351562 525.777344 175.273438 526.113281 171.691406 L 513.914062 171.691406 Z M 513.914062 164.472656 "/><path fill-rule="nonzero" fill="currentColor" fill-opacity="1" d="M 553.292969 168.988281 L 537.328125 140.074219 L 545.816406 140.074219 L 557 160.417969 L 568.214844 140.074219 L 576.707031 140.074219 L 560.675781 168.988281 L 560.675781 190.976562 L 553.292969 190.976562 Z M 553.292969 168.988281 "/></symbol></svg>
++
++<header class="header">
++  <p class="header-logo"><a href="index.html"><svg class="logo-h" role="img" aria-label="Team Energy"><use href="#te-logo"/></svg></a></p>
++  <nav class="gnav">
++    <ul>
++      <li><a href="index.html#concept">Concept</a></li>
++      <li><a href="index.html#group">Group</a></li>
++      <li><a href="index.html#results">Portfolio</a></li>
++      <li><a href="index.html#people">People</a></li>
++      <li><a href="message.html">Message</a></li>
++      <li><a href="sourcing.html">M&amp;A</a></li>
++      <li><a href="index.html#news">News</a></li>
++    </ul>
++    <p class="nav-contact"><a href="sourcing.html#contact">Contact</a></p>
++  </nav>
++  <button class="nav-toggle" aria-label="メニュー"><i></i></button>
++</header>
++
++<main>
++
++  <section class="page-hero">
++    <div class="sec-inner">
++      <p class="page-hero-eyebrow">Message — 代表メッセージ</p>
++      <h1 class="page-hero-copy" data-split>あなたの人生を懸ける仕事が、<br>ここにある。</h1>
++    </div>
++  </section>
++
++  <section class="message">
++    <div class="sec-inner fadein">
++      <div class="msg-body">
++        <p class="msg-lead">私は、社会に必要な会社をつくり続けたい。<br>そして、その未来を託せる経営者をつくり続けたい。</p>
++        <p>1995年、一人で事業を始めて以来、私は数多くの会社を立ち上げてきました。成功も失敗も経験した中で、確信したことがあります。人は、経営者という責任を背負うことで、想像を超える力を発揮する。</p>
++        <p>社長は特別な人間だけがなれるものではありません。しかし、誰にでも務まる仕事でもありません。未来を構想する知性、困難を突破する行動力、自ら決断し結果に責任を持つ覚悟。そして、自分の人生を懸けて成し遂げたい何かを持っていることが必要です。</p>
++        <p>Team Energyでは、エネルギー、環境、地域社会、未来の産業などに挑戦し、企業価値100億円を超える会社も生み出してきました。構想を事業に変え、事業を企業へ育てる経験を積み重ねてきたのです。いま、その挑戦が大きな渦になろうとしています。</p>
++        <p>私一人の構想では、実現できない未来があります。だからこそ、私を超える経営者に出会いたい。あなた自身の事業構想を持ち込んでもいい。Team Energyが構想した事業を託すこともできます。社会に大きな価値を生み出す事業でも、着実に利益を生み出す事業でもかまいません。大切なのは、経営者として本気で挑戦し、結果を出すことです。</p>
++        <p>私は、財産を守ることだけに人生を使いたいとは思いません。新しい事業をつくり、新しい経営者を育て、その人たちが私の想像を超える成功を収めてくれる。それこそが私の人生の成功です。</p>
++        <p>私が求めているのは、私とともに未来をつくり、やがて私を超えていく経営者です。</p>
++        <p>もし今の仕事では自分の力を使い切れていないと感じるなら、人生を懸けるに値する事業に出会いたいなら、ぜひ扉を叩いてください。あなたの可能性と、私たちの経験・資本・仲間が出会えば、想像を超える未来が生まれるかもしれません。</p>
++        <p class="msg-close">人生は一度きり。<br>どうせ挑戦するなら、とんでもなく大きな仕事をしよう。</p>
++        <p class="msg-sign">Team Energy Group CEO　中村 誠司</p>
++      </div>
++    </div>
++  </section>
++
++</main>
++
++<footer class="footer">
++  <div class="sec-inner">
++    <div class="footer-grid">
++      <dl class="company-info">
++        <dt>会社名</dt><dd>Team Energy株式会社<small>総称：Team Energy Group</small></dd>
++        <dt>拠点</dt><dd>本社：〒530-0011 大阪府大阪市北区大深町5-54 グラングリーン大阪パークタワー8階<br>東京オフィス：〒160-0014 東京都新宿区内藤町1-82 プルニエ</dd>
++      </dl>
++    </div>
++    <div class="footer-bottom">
++      <p class="footer-logo"><svg class="logo-h" role="img" aria-label="Team Energy"><use href="#te-logo"/></svg></p>
++      <div class="footer-links">
++        <a href="index.html">Home</a>
++        <a href="message.html">Message</a>
++        <a href="sourcing.html">M&amp;A</a>
++      </div>
++      <p class="copyright">&copy; Team Energy Co., Ltd.<br>All rights reserved.</p>
++    </div>
++  </div>
++</footer>
++
++<script src="assets/main.js"></script>
++</body>
++</html>
+diff --git a/sitemap.xml b/sitemap.xml
+index b73bb39..ee4b47f 100644
+--- a/sitemap.xml
++++ b/sitemap.xml
+@@ -1,6 +1,7 @@
+ <?xml version="1.0" encoding="UTF-8"?>
+ <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+   <url><loc>https://teamenergy.co.jp/</loc></url>
++  <url><loc>https://teamenergy.co.jp/message.html</loc></url>
+   <url><loc>https://teamenergy.co.jp/sourcing.html</loc></url>
+   <url><loc>https://teamenergy.co.jp/cases/teshikaga.html</loc></url>
+ </urlset>
+diff --git a/sourcing.html b/sourcing.html
+index 3e3e652..53a3929 100644
+--- a/sourcing.html
++++ b/sourcing.html
+@@ -20,6 +20,9 @@
+ <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+ <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=Jost:wght@600&family=Shippori+Mincho:wght@400;500;700&display=swap" rel="stylesheet">
+ <link rel="stylesheet" href="assets/style.css">
++<!-- 動きの保険: main.js が読めない・途中で止まったときも、本文を隠したままにしない -->
++<script>(function(){function s(){if(window.TE_MOTION)return;var d=document;if(d.body)d.body.classList.add('is-ready');var e=d.querySelectorAll('.fadein');for(var i=0;i<e.length;i++)e[i].classList.add('is-visible');}document.addEventListener('DOMContentLoaded',s);setTimeout(s,4000);})();</script>
++<noscript><style>.fadein,.fadein .stg>*,.hero-sub,.hero-caption,.hero-btn,.hero-scroll,.hero-stats{opacity:1!important;transform:none!important}.reveal>span{transform:none!important}</style></noscript>
+ </head>
+ <body class="subpage">
+ <!-- 公式ロゴ(8LOGO_OL TE横字.AI をベクターのまま変換)。文字は currentColor で、暗い背景では白になる -->
+@@ -33,6 +36,7 @@
+       <li><a href="index.html#group">Group</a></li>
+       <li><a href="index.html#results">Portfolio</a></li>
+       <li><a href="index.html#people">People</a></li>
++      <li><a href="message.html">Message</a></li>
+       <li><a href="sourcing.html">M&amp;A</a></li>
+       <li><a href="index.html#news">News</a></li>
+     </ul>
+@@ -46,7 +50,7 @@
+   <section class="page-hero">
+     <div class="sec-inner">
+       <h1 class="sec-title">M&amp;A</h1>
+-      <p class="page-hero-copy">Team Energy Groupに参加する企業を、<br>お待ちしています。</p>
++      <p class="page-hero-copy" data-split>Team Energy Groupに参加する企業を、<br>お待ちしています。</p>
+       <p class="page-hero-txt">事業承継や資本提携のご提案を、仲介会社・金融機関・オーナー経営者の皆さまからお受けしています。グループの資金と経営人材で、承継後の事業を次の成長へ導きます。</p>
+     </div>
+   </section>
+@@ -105,19 +109,20 @@
+     <div class="footer-grid">
+       <div>
+         <h2>Contact</h2>
+-        <p class="footer-txt">案件のご提案・ご相談は、下記のアドレスまでお気軽にお寄せください。<br>案件窓口は友井が承ります。</p>
++        <p class="footer-txt">案件のご提案・ご相談は、下記のアドレスまでお気軽にお寄せください。</p>
+         <p class="footer-mail"><a href="mailto:sourcing@teamenergy.co.jp" class="en">sourcing@teamenergy.co.jp</a></p>
+       </div>
+       <dl class="company-info">
+         <dt>会社名</dt><dd>Team Energy株式会社<small>総称：Team Energy Group</small></dd>
+         <dt>拠点</dt><dd>本社：〒530-0011 大阪府大阪市北区大深町5-54 グラングリーン大阪パークタワー8階<br>東京オフィス：〒160-0014 東京都新宿区内藤町1-82 プルニエ</dd>
+-        <dt>案件窓口</dt><dd>友井 大勢</dd>
+       </dl>
+     </div>
+     <div class="footer-bottom">
+       <p class="footer-logo"><svg class="logo-h" role="img" aria-label="Team Energy"><use href="#te-logo"/></svg></p>
+       <div class="footer-links">
+         <a href="index.html">Home</a>
++        <a href="message.html">Message</a>
++        <a href="sourcing.html">M&amp;A</a>
+       </div>
+       <p class="copyright">&copy; Team Energy Co., Ltd.<br>All rights reserved.</p>
+     </div>
