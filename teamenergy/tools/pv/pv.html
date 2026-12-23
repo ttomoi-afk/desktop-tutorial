@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Team Energy 紹介PV（30秒）</title>
+<!-- 1920×1080。window.render(秒) で、その時刻の絵を1枚つくる。書き出しは build.sh -->
+<style>
+@font-face { font-family: "PV Mincho"; font-weight: 500; src: url(.cache/fonts/ShipporiMincho-500.ttf); }
+@font-face { font-family: "PV Mincho"; font-weight: 600; src: url(.cache/fonts/ShipporiMincho-600.ttf); }
+@font-face { font-family: "PV Jost"; font-weight: 400; src: url(.cache/fonts/Jost-400.ttf); }
+@font-face { font-family: "PV Jost"; font-weight: 600; src: url(.cache/fonts/Jost-600.ttf); }
+:root { --cream: #f8f3ec; --ink: #1a1412; --soft: #5c4f48; --line: #dccfc2; --magma: #d2461c; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+#stage { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: var(--cream); font-family: "PV Mincho", serif; font-weight: 500; color: var(--ink); }
+canvas, .sc { position: absolute; inset: 0; }
+.sc { visibility: hidden; }
+.abs { position: absolute; }
+.nw { white-space: nowrap; }
+.c { display: inline-block; overflow: hidden; vertical-align: top; padding: .08em 0; }
+.c > i { display: inline-block; font-style: normal; }
+.big { font-size: 88px; line-height: 1.4; letter-spacing: .1em; text-align: center; width: 1920px; left: 0; top: 478px; }
+.onphoto { color: #fff; filter: drop-shadow(0 0 16px rgba(10,14,20,.6)); }
+/* 6つの事業領域 */
+#ring { left: 250px; top: 235px; width: 624px; height: 611px; }
+#ringTxt { left: 250px; top: 446px; width: 624px; text-align: center; font-size: 50px; line-height: 1.75; letter-spacing: .12em; padding-left: .12em; }
+.area { left: 1050px; font-size: 50px; line-height: 1; letter-spacing: .1em; }
+.area b { position: absolute; left: -58px; top: 15px; width: 20px; height: 20px; border-radius: 50%; }
+/* 数字 */
+#numHead { left: 0; width: 1920px; top: 236px; text-align: center; font-size: 58px; letter-spacing: .12em; }
+.num { top: 440px; width: 480px; text-align: center; }
+.num p:first-child { font-family: "PV Jost"; font-weight: 400; font-size: 260px; line-height: 1; letter-spacing: -.01em; white-space: nowrap; }
+.num p:first-child small { font-family: "PV Mincho"; font-size: 60px; margin-left: 14px; }
+.num p:last-child { margin-top: 44px; font-size: 34px; letter-spacing: .06em; color: var(--soft); white-space: nowrap; }
+.vline { top: 478px; width: 1px; height: 330px; background: var(--line); transform-origin: 50% 0; }
+/* 事例 */
+#caseTxt { left: 150px; top: 806px; font-size: 54px; line-height: 1.5; letter-spacing: .1em; }
+#caseSub { left: 153px; top: 912px; font-size: 30px; letter-spacing: .08em; color: var(--soft); }
+/* 代表 */
+#ceo1, #ceo2 { left: 140px; letter-spacing: .08em; }
+#ceo1 { top: 262px; font-size: 60px; line-height: 1.5; }
+#ceo2 { top: 384px; font-size: 60px; line-height: 1.62; }
+#ceoSign { left: 144px; top: 764px; font-size: 30px; letter-spacing: .08em; color: var(--soft); }
+/* 目標 */
+#goal1, #goal2 { left: 0; width: 1920px; text-align: center; letter-spacing: .1em; }
+#goal1 { top: 210px; font-size: 104px; line-height: 1.3; }
+#goal2 { top: 376px; font-size: 62px; line-height: 1.4; }
+/* ロゴ */
+#logo { left: 430px; top: 404px; width: 1060px; height: 128.3px; color: var(--ink); overflow: visible; }
+#tag { left: 0; width: 1920px; top: 612px; text-align: center; font-size: 44px; letter-spacing: .14em; padding-left: .14em; }
+#url { left: 0; width: 1920px; top: 716px; text-align: center; font-family: "PV Jost"; font-weight: 400; font-size: 30px; letter-spacing: .12em; color: var(--soft); }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="cv" width="1920" height="1080"></canvas>
+  <div class="sc" id="s1"><p class="abs big nw onphoto" data-t>社会に必要な会社をつくる。</p></div>
+  <div class="sc" id="s2"><p class="abs big nw onphoto" style="top:428px" data-t>その未来を託せる経営者とともに。</p></div>
+  <div class="sc" id="s3">
+    <div class="abs" id="ring"></div>
+    <p class="abs" id="ringTxt">6つの<br>事業領域</p>
+  </div>
+  <div class="sc" id="s4">
+    <p class="abs nw" id="numHead" data-t>100億円企業を創り続ける。</p>
+    <div class="abs num" style="left:180px"><p><span>4</span><small>社</small></p><p>企業価値100億円規模の企業</p></div>
+    <div class="abs num" style="left:720px"><p><span>2</span><small>社</small></p><p>上場・売却によるEXIT</p></div>
+    <div class="abs num" style="left:1260px"><p><span>18</span><small>社</small></p><p>グループの事業会社</p></div>
+    <i class="abs vline" style="left:690px"></i><i class="abs vline" style="left:1230px"></i>
+  </div>
+  <div class="sc" id="s5">
+    <p class="abs nw" id="caseTxt" data-t>摩周湖に最も近いホテルを、地域の環境文化拠点へ。</p>
+    <p class="abs nw" id="caseSub">Nature Base Hotel NUPPUKOTTE　北海道弟子屈町</p>
+  </div>
+  <div class="sc" id="s6">
+    <p class="abs nw" id="ceo1" data-t>人生は一度きり。</p>
+    <p class="abs nw" id="ceo2" data-t>どうせ挑戦するなら、<br>とんでもなく大きな<br>仕事をしよう。</p>
+    <p class="abs nw" id="ceoSign">Team Energy Group CEO　中村 誠司</p>
+  </div>
+  <div class="sc" id="s7">
+    <p class="abs nw" id="goal1" data-t>100億企業を10社。</p>
+    <p class="abs nw" id="goal2" data-t>その先に、ユニコーン企業を。</p>
+  </div>
+  <div class="sc" id="s8">
+    <svg class="abs" id="logo" viewBox="27.98 130.21 548.73 66.42"></svg>
+    <p class="abs" id="tag">社会に必要な会社をつくる。</p>
+    <p class="abs" id="url">teamenergy.co.jp</p>
+  </div>
+</div>
+<script>
+'use strict';
+var FPS = 30, DUR = 30;
+/* 場面の切り替え（秒）。音楽 music.py の和音の切り替えと同じ時刻にする */
+var CUT = [0, 3.5, 7, 11.5, 15.5, 19, 23.5, 26.5, 30];
+var $ = function (s, r) { return (r || document).querySelector(s); }, $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+var cv = $('#cv'), g = cv.getContext('2d'); g.imageSmoothingQuality = 'high';
+var clamp = function (x) { return Math.max(0, Math.min(1, x)); };
+var seg = function (t, a, b) { return clamp((t - a) / (b - a)); };
+var out3 = function (x) { return 1 - Math.pow(1 - x, 3); }, out5 = function (x) { return 1 - Math.pow(1 - x, 5); };
+var io = function (x) { return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }, sine = function (x) { return .5 - .5 * Math.cos(Math.PI * x); };
+var mix = function (a, b, k) { return a + (b - a) * k; };
+var CREAM = '248,243,236';
+
+/* ---------- 文字: 1字ずつ下から出す（サイトの見出しと同じ動き） ---------- */
+$$('[data-t]').forEach(function (el) {
+  Array.prototype.slice.call(el.childNodes).forEach(function (n) {
+    if (n.nodeType !== 3) return;
+    var f = document.createDocumentFragment();
+    n.textContent.split('').forEach(function (ch) {
+      var b = document.createElement('span'), i = document.createElement('i'); b.className = 'c'; i.textContent = ch; b.appendChild(i); f.appendChild(b);
+    });
+    el.replaceChild(f, n);
+  });
+  el._c = $$('.c > i', el);
+});
+function text(el, t, a, z) {                     /* a=出始め, z=消え始め */
+  el._c.forEach(function (c, i) {
+    var k = out5(seg(t, a + i * .035, a + i * .035 + .8));
+    c.style.transform = 'translateY(' + ((1 - k) * 112).toFixed(2) + '%)'; c.style.opacity = clamp(k * 1.6);
+  });
+  var o = z == null ? 0 : sine(seg(t, z, z + .4)); el.style.opacity = 1 - o;
+}
+function fade(el, t, a, z, dy) {
+  var k = out3(seg(t, a, a + .8)), o = z == null ? 0 : sine(seg(t, z, z + .4));
+  el.style.opacity = k * (1 - o); el.style.transform = 'translateY(' + ((1 - k) * (dy == null ? 18 : dy)).toFixed(2) + 'px)';
+}
+
+/* ---------- 写真: キャンバスに小数点の座標で描く（ゆっくりした動きでもカクつかない） ---------- */
+var IMG = {}, MAG = [];
+function cover(im, x, y, w, h, zoom, fx, fy) {   /* 枠いっぱいに切り抜いて描く。fx,fy は見せたい位置（0〜1） */
+  var s = Math.max(w / im.width, h / im.height) * zoom, sw = w / s, sh = h / s;
+  g.drawImage(im, (im.width - sw) * fx, (im.height - sh) * fy, sw, sh, x, y, w, h);
+}
+function full(im, zoom, fx, fy, a) { g.globalAlpha = a; cover(im, 0, 0, 1920, 1080, zoom, fx, fy); g.globalAlpha = 1; }
+function wash(rgb, a) { if (a > 0) { g.fillStyle = 'rgba(' + rgb + ',' + a + ')'; g.fillRect(0, 0, 1920, 1080); } }
+function shade(a) {                              /* 白い文字の後ろをやわらかく落とす */
+  if (a <= 0) return; g.save(); g.translate(960, 495); g.scale(1, .3);
+  var r = g.createRadialGradient(0, 0, 0, 0, 0, 1150);
+  r.addColorStop(0, 'rgba(14,16,20,' + .5 * a + ')'); r.addColorStop(.55, 'rgba(14,16,20,' + .28 * a + ')'); r.addColorStop(1, 'rgba(14,16,20,0)');
+  g.fillStyle = r; g.fillRect(-1200, -1900, 2400, 3800); g.restore();
+}
+
+/* ---------- 6つの事業領域: グループ各社のロゴは同じ輪の色違い。輪が領域の色に変わり、最後に公式ロゴの多色に戻る ---------- */
+var AREAS = [['脱炭素・環境', '#2c7e2a'], ['地熱', '#ca041a'], ['AI', '#1e9dca'], ['グローバル', '#f0a806'], ['地域と暮らし', '#57ab35'], ['アセットマネジメント', '#67478c']];
+var A0 = 7.5, AS = .5, petals = [], own = [], angle = [];
+var hex = function (h) { return [1, 3, 5].map(function (i) { return parseInt(h.substr(i, 2), 16); }); };
+var aEl = AREAS.map(function (a, i) {
+  var p = document.createElement('p'); p.className = 'abs area nw'; p.style.top = (262 + i * 101) + 'px';
+  p.innerHTML = '<b style="background:' + a[1] + '"></b>' + a[0]; $('#s3').appendChild(p); return p;
+});
+
+/* ---------- 事例: 写真の帯をゆっくり横に送る ---------- */
+var STRIP = [['room3', 150, 184, 800, 550, .5], ['dinner', 990, 344, 560, 390, .5], ['lounge', 1590, 184, 800, 550, .5], ['canoe', 2430, 320, 620, 414, .5]];
+
+window.render = function (t) {
+  var i, k, s = 0; while (s < 7 && t >= CUT[s + 1]) s++;
+  $$('.sc').forEach(function (e) { e.style.visibility = 'hidden'; });
+  var on = function (n, a, z) { var v = t >= a && t < z; $('#s' + n).style.visibility = v ? 'visible' : 'hidden'; return v; };
+  g.fillStyle = 'rgb(' + CREAM + ')'; g.fillRect(0, 0, 1920, 1080);
+
+  /* 1 マグマ → 光 */
+  if (t < 4.2) {
+    full(MAG[Math.min(MAG.length - 1, Math.round(t * FPS))], mix(1.0, 1.07, t / 4.2), .5, 1, 1);
+    wash('70,26,12', .16);
+    wash('10,5,3', 1 - sine(seg(t, 0, 1)));
+    /* 地平の光が満ちて、朝の湖へ */
+    k = seg(t, 2.95, 3.75);
+    if (k > 0) {
+      g.save(); g.globalCompositeOperation = 'screen'; g.translate(960, 1000); g.scale(1.5, 1);
+      var rr = mix(500, 2100, io(k)), gl = g.createRadialGradient(0, 0, 0, 0, 0, rr), pk = sine(k);
+      [[0, 1], [.2, .82], [.4, .52], [.6, .25], [.8, .07], [1, 0]].forEach(function (q) { gl.addColorStop(q[0], 'rgba(255,206,140,' + (q[1] * pk).toFixed(3) + ')'); });
+      g.fillStyle = gl; g.fillRect(-700, -1050, 1400, 1200); g.restore(); wash('255,240,218', sine(seg(t, 3.15, 3.65)));
+    }
+  }
+  if (on(1, 0, 3.6)) text($('#s1 .big'), t, .7, 3.05);
+
+  /* 2 湖 → 森を歩く人 */
+  if (t >= 3.6 && t < 7.4) {
+    full(IMG.lake, mix(1.0, 1.05, seg(t, 3.5, 6)), .5, 1, sine(seg(t, 3.6, 4.2)));
+    k = sine(seg(t, 5.0, 5.7)); if (k > 0) full(IMG.forest, mix(1.07, 1.01, seg(t, 5, 7.4)), .6, 0, k);
+    shade(sine(seg(t, 3.9, 4.6)) * (1 - sine(seg(t, 6.5, 6.9))) * mix(1, 1.35, k));
+    wash(CREAM, sine(seg(t, 6.65, 7.2)));
+  }
+  if (on(2, 3.6, 7)) text($('#s2 .big'), t, 3.95, 6.5);
+
+  /* 3 6つの事業領域 */
+  if (on(3, 7, 11.5)) {
+    var R = $('#ring'), z = 11.05, o = sine(seg(t, z, z + .4));
+    R.style.opacity = 1 - o;
+    R.style.transform = 'rotate(' + mix(-45, 0, out3(seg(t, 7, 10.6))).toFixed(3) + 'deg) scale(' + mix(.94, 1, out3(seg(t, 7, 8.4))).toFixed(4) + ')';
+    petals.forEach(function (p, n) {
+      var w = t - angle[n] * .32, ph = (w - A0) / AS, c = own[n], col;
+      var idx = Math.floor(ph), f = io(clamp((ph - idx) / .7)), at = function (j) { return j < 0 ? hex('#cfc2b5') : j > 5 ? c : hex(AREAS[j][1]); };
+      if (ph < 0) col = at(-1); else if (idx > 6) col = c; else { var A = at(idx - 1), B = at(idx); col = A.map(function (v, m) { return mix(v, B[m], f); }); }
+      p.setAttribute('fill', 'rgb(' + col.map(Math.round).join(',') + ')'); p.style.opacity = out3(seg(t, 6.95 + angle[n] * .5, 7.6 + angle[n] * .5));
+    });
+    fade($('#ringTxt'), t, 7.1, z);
+    aEl.forEach(function (e, n) {
+      var a = A0 + n * AS - .05, q = out5(seg(t, a, a + .7));
+      e.style.opacity = q * (1 - o); e.style.transform = 'translateX(' + ((1 - q) * 46).toFixed(2) + 'px)';
+    });
+  }
+
+  /* 4 数字 */
+  if (on(4, 11.5, 15.5)) {
+    text($('#numHead'), t, 11.5, 15.05);
+    $$('#s4 .num').forEach(function (e, n) {
+      var a = 12 + n * .5; fade(e, t, a, 15.05, 26);
+      var N = [4, 2, 18][n]; $('span', e).textContent = Math.max(n === 2 ? 1 : 0, Math.round(N * out3(seg(t, a, a + (n === 2 ? 1.1 : .7)))));
+    });
+    $$('#s4 .vline').forEach(function (e, n) { e.style.transform = 'scaleY(' + io(seg(t, 12.2 + n * .5, 13 + n * .5)) + ')'; e.style.opacity = 1 - sine(seg(t, 15.05, 15.45)); });
+  }
+
+  /* 5 弟子屈の事例 */
+  if (t >= 15.4 && t < 19.1) {
+    var dx = -mix(0, 1320, mix(seg(t, 15.4, 19.2), sine(seg(t, 15.4, 19.2)), .55)), ot = sine(seg(t, 18.6, 19));
+    STRIP.forEach(function (p, n) {
+      var q = io(seg(t, 15.45 + n * .14, 16.15 + n * .14)), x = p[1] + dx, w = p[3], h = p[4]; if (q <= 0) return;
+      g.save(); g.beginPath(); g.rect(x, p[2] + h * (1 - q), w, h * q); g.clip(); g.globalAlpha = 1 - ot;
+      cover(IMG[p[0]], x, p[2], w, h, mix(1.12, 1.04, seg(t, 15.4, 19)), mix(.35, .65, seg(t, 15.4, 19)), p[5]); g.restore();
+    });
+  }
+  if (on(5, 15.5, 19)) { text($('#caseTxt'), t, 15.7, 18.6); fade($('#caseSub'), t, 16.4, 18.6); }
+
+  /* 6 代表のことば */
+  if (t >= 19 && t < 23.9) {
+    k = io(seg(t, 19, 19.95)); g.save(); g.beginPath(); g.rect(900, 240, 910 * k, 600); g.clip();
+    cover(IMG.ceo, 900, 240, 910, 600, mix(1.035, 1.0, out3(seg(t, 19, 23.9))), .5, .5); g.restore();
+    wash('246,248,250', sine(seg(t, 23.1, 23.6)));
+  }
+  if (on(6, 19, 23.5)) { text($('#ceo1'), t, 19.4, 23.05); text($('#ceo2'), t, 20.3, 23.05); fade($('#ceoSign'), t, 21.4, 23.05); }
+
+  /* 7 目標: 摩周の空。見上げて、白い空からロゴへ */
+  if (t >= 23.5 && t < 27.2) {
+    k = seg(t, 23.5, 27); full(IMG.mashu, mix(1.16, 1.1, k), .5, mix(.75, 0, sine(k)), sine(seg(t, 23.5, 24)));
+    var sk = g.createLinearGradient(0, 0, 0, 760); sk.addColorStop(0, 'rgba(250,250,248,.62)'); sk.addColorStop(.7, 'rgba(250,250,248,.34)'); sk.addColorStop(1, 'rgba(250,250,248,0)');
+    g.globalAlpha = sine(seg(t, 23.6, 24.2)); g.fillStyle = sk; g.fillRect(0, 0, 1920, 760); g.globalAlpha = 1;
+    wash(CREAM, sine(seg(t, 26.05, 26.75)));
+  }
+  if (on(7, 23.5, 26.5)) { text($('#goal1'), t, 23.8, 26.05); text($('#goal2'), t, 24.6, 26.05); }
+
+  /* 8 ロゴ */
+  if (on(8, 26.5, 31)) {
+    LP.forEach(function (p, n) {
+      var q = out5(seg(t, 26.5 + lang[n] * .45, 27.3 + lang[n] * .45)); p.style.opacity = q;
+      p.setAttribute('transform', 'translate(34.87 33.42) rotate(' + ((1 - q) * -50).toFixed(2) + ') scale(' + mix(.7, 1, q).toFixed(4) + ') translate(-34.87 -33.42)');
+    });
+    LW.forEach(function (p, n) { p.style.opacity = out3(seg(t, 27.0 + n * .035, 27.6 + n * .035)); });
+    fade($('#tag'), t, 27.6); fade($('#url'), t, 28.0);
+  }
+};
+
+/* ---------- 準備 ---------- */
+var LP = [], LW = [], lang = [];
+function load(src) { return new Promise(function (ok, ng) { var m = new Image(); m.onload = function () { createImageBitmap(m).then(ok, ng); }; m.onerror = function () { ng(new Error(src)); }; m.src = src; }); }
+window.ready = (async function () {
+  var P = '../../assets/img/', C = P + 'cases/teshikaga-';
+  var src = { lake: C + 'lake.jpg', forest: C + 'forest.jpg', mashu: C + 'mashu.jpg', room3: C + 'room3.jpg', dinner: C + 'dinner.jpg', lounge: C + 'lounge.jpg', canoe: C + 'canoe.jpg', ceo: P + 'ceo-nakamura.jpg' };
+  await Promise.all(Object.keys(src).map(async function (k) { IMG[k] = await load(src[k]); }));
+  for (var i = 1; i <= 127; i++) MAG.push(await load('.cache/magma/' + String(i).padStart(3, '0') + '.jpg'));
+  /* ロゴは公式のベクター（build.sh が index.html から取り出す）をそのまま使う */
+  $('#ring').innerHTML = window.LOGO_MARK; $('#ring svg').setAttribute('width', '100%'); $('#ring svg').setAttribute('height', '100%');
+  $('#logo').innerHTML = window.LOGO_FULL;
+  var polar = function (list, box) {          /* 花びらを時計回りの順（0〜1）にする */
+    var cx = box[0], cy = box[1]; return list.map(function (p) { var b = p.getBBox(); return ((Math.atan2(b.y + b.height / 2 - cy, b.x + b.width / 2 - cx) / (2 * Math.PI)) + 1.25) % 1; });
+  };
+  petals = $$('#ring svg > g > path'); own = petals.map(function (p) { return p.getAttribute('fill').match(/[\d.]+(?=%)/g).map(function (v) { return v * 2.55; }); }); angle = polar(petals, [34.87, 33.42]);
+  LP = $$('#logo g[clip-path]'); LW = $$('#logo path').filter(function (p) { return /currentColor/.test(p.getAttribute('fill') || ''); }); lang = polar(LP, [34.87, 33.42]);
+  await document.fonts.load('500 40px "PV Mincho"', '社会'); await document.fonts.load('600 40px "PV Mincho"', '社会'); await document.fonts.load('400 40px "PV Jost"', '18'); await document.fonts.ready;
+  if (petals.length !== 8 || !LP.length || !LW.length) throw new Error('logo ' + [petals.length, LP.length, LW.length]);
+  render(0); return [petals.length, LP.length, LW.length, MAG.length].join();
+})();
+</script>
+</body>
+</html>
