@@ -7,7 +7,7 @@ WORK="${1:-.cache/work}"; OUT="../../docs/TeamEnergy_紹介PV_30秒.mp4"
 export NODE_PATH="${NODE_PATH:-$(npm root -g)}"
 mkdir -p "$WORK"; bash prepare.sh
 python3 music.py "$WORK/music.wav" & M=$!
-[ -n "${SKIP_FRAMES:-}" ] || { rm -rf "$WORK/frames"; node render.js "$WORK/frames"; }
+[ -n "${SKIP_FRAMES:-}" ] || node render.js "$WORK/frames"
 wait $M
 [ "$(ls "$WORK/frames" | wc -l)" = 900 ] || { echo "画像が900枚そろっていません"; exit 1; }
 # わずかな粒子を足して、空や光のグラデーションに縞が出ないようにする
