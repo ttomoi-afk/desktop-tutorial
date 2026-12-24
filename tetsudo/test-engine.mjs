@@ -34,6 +34,20 @@ eq('中央線と阪神が九条で乗り換え', BOARD[at('九条')].lines.map((
   yes('通行止めの駅は通れない', !names(Object.assign(s, {}), 0, 0).includes('大阪港') && (s.players[0].at = at('コスモスクエア'), !names(s, 0, 1).includes('大阪港')));
   s.blocks[0].by = 0; yes('自分の通行止めは通れる', names(s, 0, 1).includes('大阪港'));
 }
+// ── 1マスずつ歩いた道
+{
+  const ids = (...n) => n.map(at), go = (steps, path, more) => { const s = Object.assign(moving(game(), '弁天町', steps), more); return [act(s, { t: 'move', p: 0, path }), s]; };
+  eq('歩いた道のとおりに進む', go(3, ids('弁天町', '朝潮橋', '大阪港', 'コスモスクエア'))[0][0].path, ids('弁天町', '朝潮橋', '大阪港', 'コスモスクエア'));
+  eq('歩数が足りない道は無効', go(3, ids('弁天町', '朝潮橋', '大阪港'))[0], null);
+  eq('進みすぎの道は無効', go(1, ids('弁天町', '朝潮橋', '大阪港'))[0], null);
+  eq('途中で折り返す道は無効', go(2, ids('弁天町', '朝潮橋', '弁天町'))[0], null);
+  eq('つながっていない道は無効', go(1, ids('弁天町', '堺'))[0], null);
+  eq('別の駅から始まる道は無効', go(1, ids('大阪港', '朝潮橋'))[0], null);
+  eq('こわれた道は無効', go(1, 'x')[0], null);
+  eq('歩いた道でも、すれ違うとスカンピンが移る', go(2, ids('弁天町', '朝潮橋', '大阪港'), { pest: { on: 0, age: 0, big: 0 }, goal: at('岸和田'), players: [{ at: at('弁天町'), cash: 1, cards: [] }, { at: at('朝潮橋'), cash: 1, cards: [] }] })[1].pest.on, 1);
+  const s = game(), full = destinations(moving(s, 'なんば', 5), 0, 5), p1 = ids('なんば', '日本橋'), rest = destinations(s, 0, 4, p1);
+  yes('途中まで歩いたあとの行き先は、最初の行き先に含まれる', rest.size > 0 && rest.size < full.size && [...rest.keys()].every((k) => full.has(k)));
+}
 // ── 手番と無効な行動
 {
   const s = game(), before = JSON.stringify(s);

@@ -7,7 +7,7 @@
 import { BOARD, CITY_IDS, DEEDS, deedsAt, distancesFrom, idOf } from './map.js';
 
 // ルールや盤面を変えて、途中の部屋と計算が合わなくなるときは必ず上げる
-export const VERSION = 1;
+export const VERSION = 2;
 
 export const RULES = {
   startCash: 10000,
@@ -60,19 +60,29 @@ export const goalDistance = (s, p) => distancesFrom(s.goal)[s.players[p].at];
 export const humans = (s) => s.players.filter((p) => !p.cpu).length;
 const blockedFor = (s, p) => new Set(s.blocks.filter((b) => b.by !== p).map((b) => b.at));
 
-// n マスちょうど進んで止まれる駅と、そこまでの道。その場での折り返しは終点だけ。
-// 妨害キャラが付いている人は、だれかとすれ違える道を優先する。
-export function destinations(s, p, n) {
-  const start = s.players[p].at, blocked = blockedFor(s, p), carrying = s.pest?.on === p;
+// 次に進める隣の駅。その場での折り返しは、ほかに行き先がないとき（終点など）だけ
+function ways(blocked, at, from) {
+  const open = BOARD[at].next.filter((x) => !blocked.has(x)), ahead = open.filter((x) => x !== from);
+  return ahead.length ? ahead : open;
+}
+export const nextSteps = (s, p, path) => ways(blockedFor(s, p), path[path.length - 1], path[path.length - 2] ?? -1);
+// 妨害キャラが付いている人が、いまほかの人のいる駅 → その人の席
+function rivalsAt(s, p) {
   const here = new Map();
-  if (carrying) s.players.forEach((q, i) => { if (i !== p && !here.has(q.at)) here.set(q.at, i); });
-  let states = [{ at: start, from: -1, met: -1, prev: null }];
+  if (s.pest?.on === p) s.players.forEach((q, i) => { if (i !== p && !here.has(q.at)) here.set(q.at, i); });
+  return here;
+}
+const metOn = (here, path) => { const at = path.slice(1).find((x) => here.has(x)); return at == null ? -1 : here.get(at); };
+
+// n マスちょうど進んで止まれる駅と、そこまでの道。path はすでに歩いた道（省略時は今いる駅から）。
+// 妨害キャラが付いている人は、だれかとすれ違える道を優先する。
+export function destinations(s, p, n, path = [s.players[p].at]) {
+  const blocked = blockedFor(s, p), here = rivalsAt(s, p);
+  let states = [{ at: path[path.length - 1], from: path[path.length - 2] ?? -1, met: metOn(here, path), prev: null }];
   for (let i = 0; i < n; i++) {
     const next = new Map();
     for (const st of states) {
-      const open = BOARD[st.at].next.filter((x) => !blocked.has(x));
-      const ahead = open.filter((x) => x !== st.from);
-      for (const to of ahead.length ? ahead : open) {
+      for (const to of ways(blocked, st.at, st.from)) {
         const met = st.met >= 0 ? st.met : here.get(to) ?? -1;
         const key = (to * 1000 + st.at) * 8 + met + 1;
         if (!next.has(key)) next.set(key, { at: to, from: st.at, met, prev: st });
@@ -84,6 +94,13 @@ export function destinations(s, p, n) {
   const ends = new Map();
   for (const st of states) if (!ends.has(st.at) || (ends.get(st.at).met < 0 && st.met >= 0)) ends.set(st.at, st);
   return ends;
+}
+// 自分で歩いた道が正しいか。正しければ、すれ違った相手（いなければ -1）、だめなら null
+function walked(s, p, path) {
+  if (!Array.isArray(path) || path[0] !== s.players[p].at || path.length > s.steps + 1) return null;
+  for (let i = 1; i < path.length; i++) if (!nextSteps(s, p, path.slice(0, i)).includes(path[i])) return null;
+  if (path.length <= s.steps && nextSteps(s, p, path).length) return null;   // まだ進める
+  return metOn(rivalsAt(s, p), path);
 }
 export function pathTo(st) { const path = []; for (let x = st; x; x = x.prev) path.unshift(x.at); return path; }
 
@@ -223,7 +240,7 @@ function roll(s, ev, count) {
 }
 
 // 行動を1つ適用する。起きたことの一覧を返す。できない行動なら null（状態は変わらない）。
-//   { t:'roll' } { t:'card', c, to? } { t:'move', to } { t:'buy', ids } { t:'shopBuy', c } { t:'shopSell', c } { t:'end' }
+//   { t:'roll' } { t:'card', c, to? } { t:'move', path } { t:'buy', ids } { t:'shopBuy', c } { t:'shopSell', c } { t:'end' }
 //   { t:'cpu', p } 席をコンピューターに任せる  { t:'human', p, cpu:0 } 人が席に戻る
 // p は席の番号、x は行動した人が付ける乱数（次の目を先読みできないようにする）。
 export function act(s, a) {
@@ -261,12 +278,14 @@ export function act(s, a) {
       return ev;
     }
     case 'move:move': {
-      const end = destinations(s, p, s.steps).get(a.to);
-      if (!end) return null;
+      // 人は歩いた道（path）を、コンピューターは行き先（to）だけを送る
+      const end = a.path ? null : destinations(s, p, s.steps).get(a.to);
+      const path = a.path || (end && pathTo(end)), met = a.path ? walked(s, p, a.path) : end?.met;
+      if (!path || met == null) return null;
       mix();
-      me.at = a.to;
-      ev.push({ k: 'move', p, path: pathTo(end) });
-      if (end.met >= 0) { s.pest.on = end.met; ev.push({ k: 'pestMove', from: p, p: end.met, big: s.pest.big > 0 }); }
+      me.at = path[path.length - 1];
+      ev.push({ k: 'move', p, path: [...path] });
+      if (met >= 0) { s.pest.on = met; ev.push({ k: 'pestMove', from: p, p: met, big: s.pest.big > 0 }); }
       land(s, ev);
       return ev;
     }
