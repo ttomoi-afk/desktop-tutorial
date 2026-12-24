@@ -1,7 +1,7 @@
-// app.js — 画面と進行。ルールは engine.js、通信は room.js、路線図は board.js。
-import { BOARD, DEEDS, LINES, TRACKS, deedsAt, distancesFrom, headingOf, idOf } from './map.js';
+// app.js — 画面と進行。ルールは engine.js、通信は room.js、盤面は board.js（立体）か board-flat.js（平面）。
+import { BOARD, DEEDS, LINES, TRACKS, deedsAt, distancesFrom, headingOf } from './map.js';
 import { CARDS, RULES, VERSION, act, assetsOf, costOf, cpuAction, deedsOf, destinations, goalDistance, humans, incomeOf, isMonopoly, newGame, nextSteps, pathTo, ranking, seasonOf } from './engine.js';
-import { PEST, createBoard } from './board.js';
+import { PEST } from './layout.js';
 import { cleanCode, makeCode, openRoom } from './room.js';
 
 const $ = (id) => document.getElementById(id);
@@ -41,7 +41,7 @@ let room = null, snap = null, connected = true, satOnce = false;
 let game = null;   // { id, start, s, log, applied, feed, local }
 let busy = false, sending = false, since = 0;
 let trail = null, stepping = false;   // 進む途中の道 { key, path: [駅id…] } と、駒が動いている最中か
-let board = null;
+let board = null, making = null;      // 盤面と、その準備
 
 function show(id) { for (const x of ['home', 'lobby', 'game']) $(x).hidden = x !== id; }
 function sheet(...kids) { $('sheet-body').replaceChildren(...kids.flat().filter(Boolean)); if (!$('sheet').open) $('sheet').showModal(); $('sheet').scrollTop = 0; }
@@ -49,14 +49,6 @@ const closeSheet = () => $('sheet').open && $('sheet').close();
 $('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) closeSheet(); });
 
 // ═══ ホーム
-{
-  const svg = $('poster');
-  svg.setAttribute('viewBox', '58 4 56 62'); svg.setAttribute('preserveAspectRatio', 'xMidYMin slice');
-  const hot = LINES.findIndex((l) => l[0] === '御堂筋線'), goal = BOARD[idOf['箕面萱野']];
-  svg.innerHTML = TRACKS.map((t) => `<polyline class="${t.lines.includes(hot) || LINES[t.lines[0]][0] === '北大阪急行' ? 'hot' : ''}" points="${t.way.join(' ')}"/>`).join('') +
-    BOARD.filter((s) => s.kind === 'city').map((s) => `<rect x="${s.x - s.w - 0.45}" y="${s.y - s.h - 0.45}" width="${s.w * 2 + 0.9}" height="${s.h * 2 + 0.9}" rx=".2"/>`).join('') +
-    `<path d="M${goal.x} ${goal.y}v-4l3 1.1-3 1.2z" stroke="#ffd02e" stroke-width=".3" stroke-linejoin="round"/>`;
-}
 const invite = cleanCode(new URLSearchParams(location.search).get('room'));
 $('name').value = store.get('name') || '';
 if (invite) {
@@ -198,14 +190,30 @@ function soloSetup() {
 }
 
 // ═══ 対戦
-function openGame(id, start, log) {
+async function openGame(id, start, log) {
   game = { id, start, log, applied: 0, s: newGame(start), feed: [], local: id === 'local' };
   trail = null; stepping = false; sending = false; busy = false;
   closeSheet(); show('game');
-  board ??= createBoard($('board'), { onStation });
+  const g = game;
+  if (!board) { busy = true; $('panel').replaceChildren(h('p', { className: 'note' }, '盤面を用意しています…')); await (making ??= makeBoard()); if (game !== g) return; busy = false; }
   board.setPlayers(game.s.players);
   pump(true);
 }
+// 盤面を作る。立体で表示できない端末と「かるい表示」では、平面の盤面にする
+const flatView = () => store.get('flat') || new URLSearchParams(location.search).has('flat');
+async function makeBoard() {
+  board?.dispose?.(); board = null;
+  const fresh = () => { const c = $('board').cloneNode(); $('board').replaceWith(c); return c; };
+  if (!flatView()) try { board = (await import('./board.js')).createBoard(fresh(), { onStation }); } catch (e) { console.warn('[rail] 立体表示を使えないため、平面で表示します', e); }
+  board ??= (await import('./board-flat.js')).createBoard(fresh(), { onStation });
+}
+async function switchView() {
+  store.set('flat', !flatView() || null); if (!game || busy || stepping) return location.reload();
+  const g = game; busy = true; await (making = makeBoard()); if (game !== g) return;
+  busy = false; board.setPlayers(g.s.players); render(); board.focus(g.s.players[g.s.turn].at, undefined, 0);
+}
+// 遊びはじめる前に、盤面の部品を先に取り寄せておく
+if (!flatView()) addEventListener('load', () => { for (const f of ['board', 'world', 'models', 'mold', 'vendor/three']) document.head.append(h('link', { rel: 'modulepreload', href: `./${f}.js` })); });
 const mySeats = () => (!game ? [] : game.local ? game.s.players.map((_, i) => i).filter((i) => !game.start.players[i].cpu) : game.start.players.map((p, i) => (p.cid === cid ? i : -1)).filter((i) => i >= 0));
 const myTurn = () => !busy && !sending && !game.s.players[game.s.turn].cpu && mySeats().includes(game.s.turn);
 
@@ -281,12 +289,16 @@ const wait = (ms) => new Promise((r) => { if (document.hidden) r(); else setTime
 async function banner(text, cls, ms) { const b = $('banner'); b.textContent = text; b.className = `on ${cls}`; await wait(ms); b.className = cls; }
 const PIPS = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
 async function showDice(dice) {
-  const box = $('dice');
-  const face = (n) => h('div', { className: `die${n === 1 ? ' one' : ''}` }, PIPS[n].map((i) => h('i', { style: { 'grid-area': `${Math.floor(i / 3) + 1} / ${(i % 3) + 1}` } })));
-  box.className = 'on';
-  for (let k = 0; k < 6; k++) { box.replaceChildren(...dice.map(() => face(1 + Math.floor(Math.random() * 6)))); await wait(65); }
-  box.replaceChildren(...dice.map(face)); await wait(520);
-  box.className = '';
+  const box = $('dice'), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const face = (n) => h('div', { className: `face f${n}` }, PIPS[n].map((i) => h('i', { style: { 'grid-area': `${Math.floor(i / 3) + 1} / ${(i % 3) + 1}` } })));
+  const cubes = dice.map(() => h('div', { className: 'die' }, [1, 2, 3, 4, 5, 6].map(face)));
+  box.replaceChildren(...cubes.map((c) => h('div', { className: 'throw' }, c))); box.className = 'on';
+  cubes.forEach((c, i) => {                              // 投げ上げて、弾みながら出た目で止まる
+    const [x, y] = [[], [0, 0], [0, -90], [-90, 0], [90, 0], [0, 90], [0, 180]][dice[i]], at = (up, a, b) => `translateY(${up}px) rotateX(-24deg) rotateY(${22 - i * 9}deg) rotateX(${x + a}deg) rotateY(${y + b}deg)`;
+    c.style.transform = at(0, 0, 0);
+    if (!still) c.animate([{ transform: at(-190, -620 - i * 90, 500), easing: 'ease-in' }, { transform: at(0, -250, 210), offset: 0.46, easing: 'ease-out' }, { transform: at(-46, -90, 80), offset: 0.64, easing: 'ease-in' }, { transform: at(0, 0, 0), offset: 0.82, easing: 'ease-out' }, { transform: at(-9, 0, 0), offset: 0.91, easing: 'ease-in' }, { transform: at(0, 0, 0) }], { duration: 850 * speed });
+  });
+  await wait(still ? 500 : 1300); box.className = '';
 }
 // 演出。終わってから画面全体を最新の局面に合わせる
 async function play(g, ev) {
@@ -507,15 +519,15 @@ $('menu').addEventListener('click', () => {
   const url = room && `${location.origin}${location.pathname}?room=${room.code}`;
   const free = !game.local && !mySeats().length ? game.start.players.map((p, i) => !p.cpu && btn(`${p.name}の席で続ける`, () => { closeSheet(); room.takeSeat(i).catch((e) => fail(why(e))); })).filter(Boolean) : [];
   sheet(h('h2', {}, 'メニュー'), room && h('p', {}, '部屋番号 ', h('b', { className: 'num' }, room.code)), free.length > 0 && [h('p', { className: 'note' }, '観戦中です。別の端末から続きを遊ぶときは、自分の席を選んでください。'), h('div', { className: 'btns' }, free)],
-    h('div', { className: 'btns' }, btn(speed < 1 ? '演出：速い' : '演出：ふつう', (e) => { speed = speed < 1 ? 1 : 0.4; store.set('fast', speed < 1); e.currentTarget.textContent = speed < 1 ? '演出：速い' : '演出：ふつう'; }), btn('遊び方', showHelp),
+    h('div', { className: 'btns' }, btn(speed < 1 ? '演出：速い' : '演出：ふつう', (e) => { speed = speed < 1 ? 1 : 0.4; store.set('fast', speed < 1); e.currentTarget.textContent = speed < 1 ? '演出：速い' : '演出：ふつう'; }), btn('遊び方', showHelp), btn(flatView() ? '盤面：平面（かるい）' : '盤面：立体', () => { closeSheet(); switchView(); }),
       url && btn('招待リンクをコピー', async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(url); b.textContent = 'コピーしました'; } catch { b.textContent = url; } }), btn('ホームへ', goHome)),
     h('p', { className: 'note' }, game.local ? '途中の対戦はこの端末に保存され、ホームから続きを遊べます。' : 'ホームへ戻っても、同じリンクを開けば続きから遊べます。'),
     h('h3', {}, 'これまでの出来事'), h('div', { className: 'log' }, game.feed.map((t) => h('div', {}, t))), btn('閉じる', closeSheet));
 });
-$('goal').addEventListener('click', () => board.focus(game.s.goal));
-$('see-goal').addEventListener('click', () => board.focus(game.s.goal));
-$('see-me').addEventListener('click', () => board.focus(trail?.key === trailKey() ? trail.path.at(-1) : game.s.players[game.s.turn].at));
-$('see-all').addEventListener('click', () => board.showAll());
+$('goal').addEventListener('click', () => board?.focus(game.s.goal));
+$('see-goal').addEventListener('click', () => board?.focus(game.s.goal));
+$('see-me').addEventListener('click', () => board?.focus(trail?.key === trailKey() ? trail.path.at(-1) : game.s.players[game.s.turn].at));
+$('see-all').addEventListener('click', () => board?.showAll());
 setInterval(() => { if (game && !busy && !myTurn() && !$('game').hidden && game.s.step !== 'over') panel(); }, 5000);
 
 // 対戦中に再読み込みしても、そのまま席に戻る
