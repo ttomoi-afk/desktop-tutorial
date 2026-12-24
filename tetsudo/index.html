@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>おおさか鉄道すごろく（仮）</title>
+<meta name="description" content="大阪府の実在の路線図を旅して物件を買い集める、ブラウザのすごろくゲーム。友だちと別々の端末でオンライン対戦できます。">
+<meta name="theme-color" content="#d7141a">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;800&display=swap">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<main id="home" class="screen">
+  <svg id="poster" aria-hidden="true"></svg>
+  <div class="home-in">
+    <h1>おおさか鉄道<br>すごろく</h1>
+    <p class="lead">大阪府の443駅をめぐって物件を買い集め、いちばんの資産家をめざす。友だちとは、それぞれのスマホで対戦できます。</p>
+    <form id="join" class="box">
+      <p id="invited" class="invited" hidden></p>
+      <label for="name">あなたの名前</label>
+      <input id="name" maxlength="8" autocomplete="nickname" placeholder="8文字まで" required>
+      <div id="online-new"><button class="main" type="submit" value="new">友だちと遊ぶ部屋を作る</button>
+        <div class="or"><label for="code">部屋番号で入る</label>
+          <div class="row"><input id="code" maxlength="12" autocomplete="off" autocapitalize="characters" placeholder="例: K7M2QX"><button type="submit" value="join">入る</button></div></div></div>
+      <button id="accept" class="main" type="submit" value="invite" hidden>この部屋に入る</button>
+      <p id="home-error" class="error" role="alert"></p>
+    </form>
+    <div class="solo">
+      <button id="resume" type="button" hidden>この端末の対戦を続きから</button>
+      <button id="solo" type="button">この端末だけで遊ぶ</button>
+      <button id="help" type="button">遊び方</button>
+    </div>
+  </div>
+</main>
+
+<main id="lobby" class="screen" hidden>
+  <div class="lobby-in">
+    <div id="lobby-head"></div>
+    <section class="box"><h2>席</h2><div id="seats"></div></section>
+    <section class="box"><h2 id="years-h">対戦の長さ</h2><div id="years" class="seg" role="radiogroup" aria-labelledby="years-h"></div><p id="years-note" class="note"></p></section>
+    <p id="lobby-error" class="error" role="alert"></p>
+    <button id="start" class="main" type="button">対戦をはじめる</button>
+    <button id="leave" type="button">部屋を出る</button>
+  </div>
+</main>
+
+<main id="game" class="screen" hidden>
+  <div id="map"><svg id="board" role="img" aria-label="大阪府の路線図の盤面"></svg>
+    <div id="banner" role="status" aria-live="polite"></div>
+    <div id="dice" aria-hidden="true"></div>
+    <div class="tools"><button id="see-me" type="button">手番の駅</button><button id="see-goal" type="button">目的地</button><button id="see-all" type="button">全体</button></div>
+  </div>
+  <header id="top"><div id="when"></div><button id="goal" type="button"></button><button id="menu" type="button">メニュー</button></header>
+  <div id="players"></div>
+  <section id="panel" aria-label="操作"></section>
+</main>
+
+<dialog id="sheet"><div id="sheet-body"></div></dialog>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

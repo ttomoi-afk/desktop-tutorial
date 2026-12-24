@@ -1,0 +1,476 @@
+// app.js — 画面と進行。ルールは engine.js、通信は room.js、路線図は board.js。
+import { BOARD, DEEDS, LINES, TRACKS, deedsAt, distancesFrom, idOf } from './map.js';
+import { CARDS, RULES, VERSION, act, assetsOf, costOf, cpuAction, deedsOf, destinations, goalDistance, humans, incomeOf, isMonopoly, newGame, pathTo, ranking, seasonOf } from './engine.js';
+import { PEST, createBoard } from './board.js';
+import { cleanCode, makeCode, openRoom } from './room.js';
+
+const $ = (id) => document.getElementById(id);
+// 文字は必ずテキストとして入れる（名前などは他人の入力なので、HTML として解釈させない）
+function h(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'on') for (const [n, f] of Object.entries(v)) e.addEventListener(n, f);
+    else if (k === 'style') for (const [n, x] of Object.entries(v)) e.style.setProperty(n, x);
+    else if (k in e && k !== 'list') e[k] = v; else e.setAttribute(k, v);
+  }
+  e.append(...kids.flat().filter((x) => x != null && x !== false));
+  return e;
+}
+const btn = (label, click, cls = '') => h('button', { type: 'button', className: cls, on: { click } }, label);
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem('rail:' + k)); } catch { return null; } },
+  set(k, v) { try { if (v == null) localStorage.removeItem('rail:' + k); else localStorage.setItem('rail:' + k, JSON.stringify(v)); } catch { /* 保存できない設定のブラウザでも遊べるように */ } },
+};
+const rand32 = () => crypto.getRandomValues(new Int32Array(1))[0];
+export function yen(v) {
+  const a = Math.abs(Math.round(v)), o = Math.floor(a / 10000), m = a % 10000;
+  return (v < 0 ? '−' : '') + (o ? `${o.toLocaleString()}億` : '') + (m || !o ? `${m.toLocaleString()}${m ? '万' : ''}` : '') + '円';
+}
+
+const COLORS = ['#d7141a', '#1f6fd1', '#1c8a4e', '#d98200'];
+const CPU_NAMES = ['たこ助', 'くし丸', 'こな姫', 'とら吉'];
+const LEVEL = ['', '弱い', '普通', '強い'];
+const KIND = { city: '物件', plus: 'プラス', minus: 'マイナス', card: 'カード', shop: 'カード売り場' };
+const YEARS = { 1: '15分ほど', 3: '45分ほど', 5: '1時間15分ほど', 10: '2時間半ほど' };
+const kindDot = (k) => h('span', { className: `kind ${k}`, style: { '--k': `var(--${k})` } });
+
+const cid = store.get('cid') || (() => { const v = Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => b.toString(36)).join('').slice(0, 14); store.set('cid', v); return v; })();
+let speed = store.get('fast') ? 0.4 : 1;
+
+let room = null, snap = null, connected = true, satOnce = false;
+let game = null;   // { id, start, s, log, applied, feed, local }
+let busy = false, sending = false, chosen = null, since = 0;
+let board = null;
+
+function show(id) { for (const x of ['home', 'lobby', 'game']) $(x).hidden = x !== id; }
+function sheet(...kids) { $('sheet-body').replaceChildren(...kids.flat().filter(Boolean)); if (!$('sheet').open) $('sheet').showModal(); $('sheet').scrollTop = 0; }
+const closeSheet = () => $('sheet').open && $('sheet').close();
+$('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) closeSheet(); });
+
+// ═══ ホーム
+{
+  const svg = $('poster');
+  svg.setAttribute('viewBox', '10 2 30 34'); svg.setAttribute('preserveAspectRatio', 'xMidYMin slice');
+  const hot = LINES.findIndex((l) => l[0] === '御堂筋線'), goal = BOARD[idOf['千里中央']];
+  svg.innerHTML = TRACKS.map((t) => `<line class="${t.lines.includes(hot) ? 'hot' : ''}" x1="${BOARD[t.a].x}" y1="${BOARD[t.a].y}" x2="${BOARD[t.b].x}" y2="${BOARD[t.b].y}"/>`).join('') +
+    BOARD.filter((s) => s.kind === 'city').map((s) => `<rect x="${s.x - 0.3}" y="${s.y - 0.3}" width=".6" height=".6" rx=".12"/>`).join('') +
+    `<path d="M${goal.x} ${goal.y}v-2.6l1.9.7-1.9.8z" stroke="#ffd02e" stroke-width=".2" stroke-linejoin="round"/>`;
+}
+const invite = cleanCode(new URLSearchParams(location.search).get('room'));
+$('name').value = store.get('name') || '';
+if (invite) {
+  $('invited').hidden = false; $('invited').textContent = `部屋 ${invite} に招待されています`;
+  $('online-new').hidden = true; $('accept').hidden = false;
+}
+$('resume').hidden = !store.get('local');
+
+const WHY = {
+  denied: 'オンライン対戦の準備がまだ終わっていません。Firebase のルールに「rail」の設定を追加してください（手順は tetsudo/README.md）。',
+  net: '通信できませんでした。電波の状態を確かめて、もう一度お試しください。',
+  none: 'その番号の部屋は見つかりませんでした。番号を確かめてください。',
+};
+const why = (e) => { console.error('[rail]', e); return /permission|denied/i.test(`${e?.code} ${e?.message}`) ? WHY.denied : WHY.net; };
+
+$('join').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const how = e.submitter?.value || 'new', name = $('name').value.trim().slice(0, 8);
+  if (!name) return $('name').focus();
+  store.set('name', name);
+  const code = how === 'new' ? makeCode() : how === 'invite' ? invite : cleanCode($('code').value);
+  if (code.length !== 6) { $('home-error').textContent = '部屋番号は6文字です。'; return; }
+  await enter(code, how === 'new');
+});
+$('solo').addEventListener('click', soloSetup);
+$('resume').addEventListener('click', () => { const v = store.get('local'); if (v) openGame('local', v.start, v.log, true); });
+$('help').addEventListener('click', showHelp);
+
+function goHome() {
+  room?.close(); room = null; snap = null; game = null; satOnce = false; closeSheet();
+  store.set('last', null); history.replaceState(null, '', location.pathname + (new URLSearchParams(location.search).has('emu') ? '?emu' : ''));
+  $('online-new').hidden = false; $('accept').hidden = true; $('invited').hidden = true; $('home-error').textContent = '';
+  $('resume').hidden = !store.get('local');
+  show('home');
+}
+
+// ═══ オンラインの部屋
+async function enter(code, create) {
+  const buttons = [...$('join').querySelectorAll('button')];
+  buttons.forEach((b) => { b.disabled = true; }); $('home-error').textContent = '';
+  try {
+    const r = await openRoom(code, cid, { onChange, onOnline: (on) => { connected = on; if (game && !busy) render(); }, onError: (e) => fail(why(e)) });
+    if (create) { if (!await r.create({ v: VERSION, years: 3, status: 'lobby', game: 0 })) throw new Error('code in use'); }
+    else if (!await r.exists()) { r.close(); $('home-error').textContent = WHY.none; return; }
+    room = r; satOnce = false;
+    store.set('last', code);
+    const q = new URLSearchParams(location.search); q.set('room', code); history.replaceState(null, '', '?' + q);
+    r.watch();
+  } catch (e) { $('home-error').textContent = why(e); } finally { buttons.forEach((b) => { b.disabled = false; }); }
+}
+function fail(text) { if ($('home').hidden) sheet(h('h2', {}, '通信エラー'), h('p', {}, text), btn('閉じる', closeSheet)); else $('home-error').textContent = text; }
+
+function onChange(v) {
+  if (!room) return;
+  snap = v;
+  if (connected && !v.online.has(cid)) room.hello();   // 同じ端末の別タブを閉じたときなどに消えた印を戻す
+  if (v.info.v !== VERSION) return sheet(h('h2', {}, 'ゲームが新しくなりました'), h('p', {}, '参加者全員がページを再読み込みし、新しい部屋を作ってください。'), btn('再読み込み', () => location.reload(), 'main'));
+  if (v.info.status === 'lobby') { if (game) { game = null; closeSheet(); } return lobby(); }
+  const id = `${room.code}:${v.info.game}`;
+  const same = game?.id === id && game.start.seed === v.info.start.seed && game.log.slice(0, game.applied).every((a, i) => v.log[i] && v.log[i].x === a.x && v.log[i].t === a.t);
+  if (!same) return openGame(id, v.info.start, v.log);
+  if (v.log.length > game.log.length) sending = false;
+  game.log = v.log; game.start = v.info.start;
+  pump();
+}
+
+function lobby() {
+  const { seats, info } = snap, mine = seats.findIndex((x) => x?.cid === cid);
+  show('lobby');
+  if (mine < 0 && !satOnce) {
+    satOnce = true;
+    (async () => { for (let i = 0; i < 4; i++) if (!snap.seats[i] && await room.sit(i, store.get('name'))) return; $('lobby-error').textContent = '席がいっぱいです。このまま観戦できます。'; })().catch((e) => fail(why(e)));
+  }
+  const url = `${location.origin}${location.pathname}?room=${room.code}`;
+  $('lobby-head').replaceChildren(h('p', {}, '部屋番号'), h('div', { className: 'num code' }, room.code),
+    h('p', {}, '友だちにリンクを送るか、番号を伝えてください。全員そろったら、だれでも開始できます。'),
+    h('div', { className: 'row' }, btn('招待リンクを送る', async (e) => {
+      const b = e.currentTarget;
+      try { if (navigator.share) await navigator.share({ title: 'おおさか鉄道すごろく', text: `一緒に遊ぼう！ 部屋番号 ${room.code}`, url }); else { await navigator.clipboard.writeText(url); b.textContent = 'リンクをコピーしました'; } }
+      catch (err) { if (err.name !== 'AbortError') sheet(h('h2', {}, '招待リンク'), h('p', { style: { 'overflow-wrap': 'anywhere', 'user-select': 'all' } }, url), btn('閉じる', closeSheet)); }
+    })));
+  $('seats').replaceChildren(...[0, 1, 2, 3].map((i) => {
+    const x = seats[i], row = h('div', { className: 'seat', style: { '--c': COLORS[i] } }, h('span', { className: 'dot' }));
+    if (!x) {
+      row.append(h('span', { className: 'who' }, h('small', {}, '空席')),
+        mine < 0 ? btn('座る', () => room.sit(i, store.get('name'))) : btn('コンピューターを入れる', () => room.setSeat(i, { name: CPU_NAMES[i], cid: '', cpu: 2 })));
+    } else if (x.cpu) {
+      row.append(h('span', { className: 'who' }, x.name, h('small', {}, ' コンピューター')), levelSelect(x.cpu, (cpu) => room.setSeat(i, { ...x, cpu })), btn('外す', () => room.setSeat(i, null)));
+    } else {
+      row.append(h('span', { className: 'who' }, x.name, h('small', {}, i === mine ? ' あなた' : snap.online.has(x.cid) ? '' : ' 切断中')));
+      if (i !== mine && !snap.online.has(x.cid)) row.append(btn('外す', () => room.setSeat(i, null)));
+    }
+    return row;
+  }));
+  yearsPicker(info.years, (y) => room.setYears(y));
+  const taken = seats.filter(Boolean);
+  $('start').disabled = taken.length < 2 || mine < 0;
+  $('start').textContent = taken.length < 2 ? 'あと1人そろうと開始できます' : `${taken.length}人で対戦をはじめる`;
+  $('start').onclick = async () => {
+    $('start').disabled = true;
+    const players = snap.seats.map((x, i) => x && { name: x.name, color: COLORS[i], cpu: x.cpu || 0, cid: x.cid || '' }).filter(Boolean);
+    try { await room.start({ seed: rand32(), years: snap.info.years, players }); } catch (e) { fail(why(e)); }
+  };
+  $('leave').textContent = '部屋を出る';
+  $('leave').onclick = () => { if (mine >= 0) room.setSeat(mine, null); goHome(); };
+}
+const levelSelect = (v, change) => h('select', { ariaLabel: 'コンピューターの強さ', on: { change: (e) => change(Number(e.target.value)) } }, [1, 2, 3].map((n) => h('option', { value: n, selected: n === v }, LEVEL[n])));
+function yearsPicker(value, change) {
+  $('years').replaceChildren(...Object.keys(YEARS).map(Number).map((y) => { const b = btn(`${y}年`, () => change(y)); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', y === value); return b; }));
+  $('years-note').textContent = `${value}年は1人あたり${value * 12}手番。4人で遊ぶと${YEARS[value]}が目安です。`;
+}
+
+// ═══ この端末だけで遊ぶ
+function soloSetup() {
+  const set = store.get('solo') || { years: 3, seats: [{ name: store.get('name') || 'あなた', cpu: 0 }, { name: CPU_NAMES[1], cpu: 2 }, { name: CPU_NAMES[2], cpu: 2 }, { name: CPU_NAMES[3], cpu: 1 }] };
+  const draw = () => {
+    store.set('solo', set);
+    $('lobby-head').replaceChildren(h('h2', { style: { 'font-size': '32px' } }, 'この端末だけで遊ぶ'), h('p', {}, '1人でコンピューターと対戦するか、端末を順番に回して遊びます。'));
+    $('lobby-error').textContent = '';
+    $('seats').replaceChildren(...set.seats.map((x, i) => {
+      const type = h('select', { ariaLabel: `${i + 1}番目の席`, on: { change: (e) => { const v = e.target.value; x.off = v === 'off'; x.cpu = v === 'off' ? 0 : Number(v); if (x.cpu) x.name = CPU_NAMES[i]; else if (CPU_NAMES.includes(x.name)) x.name = `${i + 1}人目`; draw(); } } },
+        [['0', '人'], ['1', 'コンピューター（弱い）'], ['2', 'コンピューター（普通）'], ['3', 'コンピューター（強い）'], ['off', 'なし']].map(([v, t]) => h('option', { value: v, selected: v === (x.off ? 'off' : String(x.cpu)) }, t)));
+      return h('div', { className: 'seat', style: { '--c': x.off ? '#ccc' : COLORS[i] } }, h('span', { className: 'dot' }),
+        h('span', { className: 'who' }, x.off ? h('small', {}, 'なし') : x.cpu ? x.name : h('input', { value: x.name, maxLength: 8, ariaLabel: `${i + 1}番目の名前`, on: { input: (e) => { x.name = e.target.value; store.set('solo', set); } } })), type);
+    }));
+    yearsPicker(set.years, (y) => { set.years = y; draw(); });
+    const on = set.seats.filter((x) => !x.off);
+    $('start').disabled = on.length < 2 || !on.some((x) => !x.cpu);
+    $('start').textContent = $('start').disabled ? '人を1人以上、全部で2人以上にしてください' : '対戦をはじめる';
+  };
+  draw(); show('lobby');
+  $('start').onclick = () => {
+    const players = set.seats.map((x, i) => !x.off && { name: x.name.trim() || `${i + 1}人目`, color: COLORS[i], cpu: x.cpu }).filter(Boolean);
+    const start = { seed: rand32(), years: set.years, players };
+    store.set('local', { start, log: [] });
+    openGame('local', start, []);
+  };
+  $('leave').textContent = 'もどる'; $('leave').onclick = goHome;
+}
+
+// ═══ 対戦
+function openGame(id, start, log) {
+  game = { id, start, log, applied: 0, s: newGame(start), feed: [], local: id === 'local' };
+  chosen = null; sending = false; busy = false;
+  closeSheet(); show('game');
+  board ??= createBoard($('board'), { onStation });
+  board.setPlayers(game.s.players);
+  pump(true);
+}
+const mySeats = () => (!game ? [] : game.local ? game.s.players.map((_, i) => i).filter((i) => !game.start.players[i].cpu) : game.start.players.map((p, i) => (p.cid === cid ? i : -1)).filter((i) => i >= 0));
+const myTurn = () => !busy && !sending && !game.s.players[game.s.turn].cpu && mySeats().includes(game.s.turn);
+
+// 記録とコンピューターの手を順に適用する。古い分がたまっているときは演出を省く
+async function pump(quiet = false) {
+  if (busy || !game) return;
+  busy = true;
+  const g = game;
+  try {
+    while (game === g && g.s.step !== 'over') {
+      const cpu = g.s.players[g.s.turn].cpu;
+      if (!cpu && g.applied >= g.log.length) break;
+      const behind = quiet || document.hidden || g.log.length - g.applied > 2;
+      const a = cpu ? cpuAction(g.s) : g.log[g.applied++];
+      const ev = act(g.s, a);
+      if (!ev) { if (cpu) throw new Error('コンピューターの手が無効です'); continue; }
+      if (behind) for (const e of ev) note(e); else await play(g, ev);
+    }
+  } finally { if (game === g) busy = false; }
+  if (game !== g) return;
+  since = Date.now(); chosen = null;
+  render();
+  if (quiet) board.focus(g.s.players[g.s.turn].at, 44, 0);
+  if (g.s.step === 'over') result();
+}
+
+async function send(a) {
+  if (!game || busy || sending) return;
+  a = { p: game.s.turn, ...a, x: rand32() };
+  if (game.local) { game.log.push(a); store.set('local', { start: game.start, log: game.log }); return pump(); }
+  sending = true; render();
+  try { await room.append(snap.info.game, game.log.length, a); } catch (e) { fail(why(e)); }
+  sending = false;
+  if (!busy) { await pump(); }
+}
+
+const nameOf = (p) => game.s.players[p].name;
+const deedNames = (ids) => ids.map((i) => DEEDS[i].title).join('、');
+// 出来事を文にする
+function words(e) {
+  const n = e.p != null ? nameOf(e.p) : '', boss = e.big ? '大スカンピン' : 'スカンピン';
+  switch (e.k) {
+    case 'roll': return [`${n}は${e.dice.length > 1 ? `${e.dice.join('＋')}＝` : ''}${e.dice.reduce((a, b) => a + b)}の目`, ''];
+    case 'use': return [`${n}は「${CARDS[e.card].name}」を使った${CARDS[e.card].needs === 'player' ? `（相手: ${nameOf(e.to)}）` : ''}`, ''];
+    case 'warp': return [`${n}は${BOARD[e.at].name}へ飛んだ`, ''];
+    case 'plus': return [`${n}は${yen(e.amount)}もらった`, 'good'];
+    case 'minus': return [`${n}は${yen(e.amount)}失った`, 'bad'];
+    case 'card': return [e.full ? `${n}は手持ちがいっぱいで「${CARDS[e.card].name}」を受け取れなかった` : `${n}は「${CARDS[e.card].name}」を手に入れた`, 'good'];
+    case 'arrive': return [`${n}が目的地の${BOARD[e.at].name}に一番乗り！ ${yen(e.amount)}もらった`, 'big'];
+    case 'goal': return [`次の目的地は${BOARD[e.at].name}`, 'big'];
+    case 'pestOn': return [`いちばん遠い${n}に${boss}が付いた`, 'bad'];
+    case 'pestMove': return [`${nameOf(e.from)}とすれ違って、${boss}が${n}に移った`, 'bad'];
+    case 'pestBig': return [`${n}に付いたスカンピンが、大スカンピンに変身した！`, 'bad'];
+    case 'pestCalm': return ['大スカンピンは、もとのスカンピンに戻った', ''];
+    case 'pest': return [{
+      cash: `${boss}が${n}の${yen(e.amount)}を使い込んだ`, sell: `${boss}が${n}の${e.ids && deedNames(e.ids)}を${yen(e.amount || 0)}で売り払った`,
+      card: `${boss}が${n}の「${CARDS[e.card]?.name}」をなくした`, deeds: `${boss}が${n}の${e.ids && deedNames(e.ids)}を手放した`,
+      hand: `${boss}が${n}のカードを全部捨てた`, guard: `${n}はお守りで大スカンピンの悪さを防いだ`, none: `${boss}は昼寝をしている`,
+    }[e.what], e.what === 'guard' ? 'good' : e.what === 'none' ? '' : 'bad'];
+    case 'debt': return [`${n}は借金の穴埋めに${e.ids.length ? `${deedNames(e.ids)}を売った` : '売る物件がない'}${e.left ? `。残りの借金は${yen(-e.left)}` : ''}`, 'bad'];
+    case 'buy': return [`${n}は${deedNames(e.ids)}を買った（${yen(e.cost)}）${e.monopoly ? `。${BOARD[DEEDS[e.ids[0]].at].name}を独占！` : ''}`, e.monopoly ? 'big' : ''];
+    case 'shopBuy': return [`${n}は「${CARDS[e.card].name}」を買った`, ''];
+    case 'shopSell': return [`${n}は「${CARDS[e.card].name}」を売った`, ''];
+    case 'relief': return [[e.saved.length ? `${e.saved.map(nameOf).join('、')}の借金が帳消しになった` : '', e.gift >= 0 ? `最下位の${nameOf(e.gift)}に急行きっぷが届いた` : ''].filter(Boolean).join('。'), 'good'];
+    case 'settle': return [`${e.year}年目の決算。首位は${nameOf(e.order[0])}`, 'big'];
+    case 'seat': return [e.cpu ? `${n}の席をコンピューターに任せた` : `${n}が席に戻った`, ''];
+    default: return null;
+  }
+}
+function note(e) { const w = words(e); if (w) { game.feed.unshift(w[0]); game.feed.length = Math.min(80, game.feed.length); } return w; }
+
+const wait = (ms) => new Promise((r) => { if (document.hidden) r(); else setTimeout(r, ms * speed); });
+async function banner(text, cls, ms) { const b = $('banner'); b.textContent = text; b.className = `on ${cls}`; await wait(ms); b.className = cls; }
+const PIPS = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
+async function showDice(dice) {
+  const box = $('dice');
+  const face = (n) => h('div', { className: `die${n === 1 ? ' one' : ''}` }, PIPS[n].map((i) => h('i', { style: { 'grid-area': `${Math.floor(i / 3) + 1} / ${(i % 3) + 1}` } })));
+  box.className = 'on';
+  for (let k = 0; k < 6; k++) { box.replaceChildren(...dice.map(() => face(1 + Math.floor(Math.random() * 6)))); await wait(65); }
+  box.replaceChildren(...dice.map(face)); await wait(520);
+  box.className = '';
+}
+// 演出。終わってから画面全体を最新の局面に合わせる
+async function play(g, ev) {
+  $('panel').replaceChildren(h('p', { className: 'note' }, '進行中…')); board.setEnds([]); pad();
+  for (const e of ev) {
+    if (game !== g) return;
+    const w = note(e);
+    if (e.k === 'roll') { await showDice(e.dice); continue; }
+    if (e.k === 'move') { board.focus(e.path[0], undefined, 250 * speed); await wait(260); await board.walk(e.p, e.path, 190 * speed); continue; }
+    if (e.k === 'warp') { board.focus(e.at); await banner(...w, 1100); continue; }
+    if (e.k === 'goal') { board.setGoal(e.at); board.focus(e.at); await banner(...w, 1700); continue; }
+    if (e.k === 'settle') { await settleSheet(e); continue; }
+    if (w && w[0]) await banner(...w, { big: 1800, bad: 1500, good: 1100, '': 900 }[w[1]]);
+  }
+  if (game === g) render();
+}
+
+// ── 表示
+const SEASON_NAME = { summer: '夏', winter: '冬' };
+function render() {
+  const { s } = game, season = SEASON_NAME[seasonOf(s.month)] || (s.month < 6 ? '春' : '秋');
+  $('when').replaceChildren(h('span', { className: 'num' }, `${s.month}月`), `${s.year}年目 ${season}`);
+  const me = mySeats().includes(s.turn) ? s.turn : mySeats()[0] ?? s.turn;
+  $('goal').replaceChildren(h('small', {}, `目的地まで ${goalDistance(s, me)}駅${me === s.turn && mySeats().length ? '' : `（${nameOf(me)}）`}`), h('b', {}, BOARD[s.goal].name));
+  const rank = ranking(s);
+  $('players').replaceChildren(...s.players.map((p, i) => {
+    const off = !game.local && !p.cpu && !snap.online.has(game.start.players[i].cid);
+    const b = h('button', { type: 'button', className: `pl${i === s.turn ? ' turn' : ''}${off ? ' off' : ''}`, style: { '--c': p.color }, on: { click: () => playerSheet(i) } },
+      h('b', {}, `${rank.indexOf(i) + 1}位 ${p.name}`), h('span', { className: p.cash < 0 ? 'minus' : '' }, yen(p.cash)));
+    if (s.pest?.on === i) { const v = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); v.setAttribute('viewBox', '0 0 100 100'); if (s.pest.big) v.classList.add('huge'); v.innerHTML = PEST; b.append(v); }
+    return b;
+  }));
+  board.setGoal(s.goal);
+  board.setOwners((id) => (deedsAt[id] && isMonopoly(s, id) ? s.players[s.owner[deedsAt[id][0]]].color : ''));
+  board.sync(s);
+  panel();
+}
+const wide = () => matchMedia('(min-width: 900px)').matches;
+const pad = () => { const px = wide() ? 0 : $('panel').offsetHeight; board.setPad(px); $('map').style.setProperty('--pad', px + 'px'); };
+
+function panel() {
+  const { s } = game, box = $('panel'), p = s.turn, me = s.players[p];
+  board.setEnds([]);
+  const put = (...k) => { box.replaceChildren(...k.flat().filter(Boolean)); if (wide() && game.feed.length) box.append(h('div', { className: 'log' }, h('b', {}, 'これまでの出来事'), game.feed.slice(0, 30).map((t) => h('div', {}, t)))); pad(); };
+  if (s.step === 'over') return put(btn('結果を見る', result, 'main'));
+  if (!connected && !game.local) return put(h('h2', {}, '接続が切れました'), h('p', {}, '自動でつなぎ直しています。つながると続きから遊べます。'));
+  const back = !game.local && mySeats().find((i) => s.players[i].cpu);
+  const comeBack = back != null && btn('コンピューターから自分に戻す', () => send({ t: 'human', p: back }), 'main');
+  if (!myTurn()) {
+    if (sending) return put(h('p', { className: 'note' }, '送信中…'));
+    const off = !snap?.online.has(game.start.players[p].cid), slow = Date.now() - since > 60000;
+    return put(h('h2', {}, `${me.name}の番です`), h('p', { className: 'note' }, off ? '接続が切れています。戻るまで待つか、コンピューターに任せられます。' : { act: 'サイコロかカードを選んでいます', move: '行き先を選んでいます', city: `${BOARD[me.at].name}で物件を選んでいます`, shop: 'カード売り場にいます' }[s.step]),
+      comeBack, mySeats().length > 0 && (off || slow) && humans(s) > 1 && btn(`${me.name}の番をコンピューターに任せる`, () => send({ t: 'cpu', p })));
+  }
+  const who = game.local && mySeats().length > 1 ? `${me.name}の番` : 'あなたの番';
+  if (s.step === 'act') {
+    const kinds = Object.keys(CARDS).filter((c) => me.cards.includes(c));
+    board.focus(me.at);
+    return put(h('h2', {}, `${who}：${BOARD[me.at].name}`),
+      (me.slow || me.half) && h('p', { className: 'note' }, [me.slow && 'のろのろ運転中（サイコロの目は1〜3）', me.half && '半額クーポン使用中'].filter(Boolean).join('　')),
+      btn('サイコロを振る', () => send({ t: 'roll' }), 'main'),
+      kinds.length > 0 && h('p', { className: 'note' }, s.used ? 'カードは1回の番に1枚まで。このままサイコロを振ってください。' : `カード ${me.cards.length}/${RULES.handMax}枚（1回の番に1枚まで使えます）`),
+      kinds.length > 0 && h('div', { className: 'hand' }, kinds.map((c) => {
+        const n = me.cards.filter((x) => x === c).length, b = h('button', { type: 'button', className: 'ticket', disabled: s.used || CARDS[c].passive || (c === 'half' && me.half), on: { click: () => useSheet(c) } }, CARDS[c].name + (n > 1 ? ` ×${n}` : ''), h('small', {}, CARDS[c].text));
+        return b;
+      })));
+  }
+  if (s.step === 'move') {
+    const ends = destinations(s, p, s.steps), dist = distancesFrom(s.goal);
+    const ids = [...ends.keys()].sort((a, b) => dist[a] - dist[b] || a - b);
+    const draw = (first) => {
+      const path = chosen != null ? pathTo(ends.get(chosen)) : null, met = chosen != null ? ends.get(chosen).met : -1;
+      board.setEnds(ids, chosen, path);
+      const top = box.querySelector('.ends')?.scrollTop || 0;
+      put(h('h2', {}, `${s.steps}駅進めます`),
+        h('div', { className: 'ends' }, ids.map((id) => {
+          const b = h('button', { type: 'button', className: id === s.goal ? 'goal-end' : '', on: { click: () => { chosen = id; draw(); } } }, kindDot(BOARD[id].kind), BOARD[id].name, h('small', {}, id === s.goal ? '目的地に到着！' : `${KIND[BOARD[id].kind]}・あと${dist[id]}駅`));
+          b.setAttribute('aria-pressed', id === chosen); return b;
+        })),
+        met >= 0 && h('p', { className: 'note' }, `途中で${nameOf(met)}とすれ違い、スカンピンを押し付けられます。`),
+        chosen != null ? btn(`${BOARD[chosen].name}へ進む`, () => send({ t: 'move', to: chosen }), 'main') : h('p', { className: 'note' }, '路線図の光っている駅か、上の一覧から止まる駅を選んでください。'));
+      box.querySelector('.ends').scrollTop = top;
+      if (first) board.frame([me.at, ...ids]);
+    };
+    game.pickEnd = (id) => { if (!ends.has(id)) return false; chosen = id; draw(); return true; };
+    if (chosen != null && !ends.has(chosen)) chosen = null;
+    return draw(true);
+  }
+  board.focus(me.at);
+  if (s.step === 'city') return cityPanel(put, s, p, me);
+  if (s.step === 'shop') {
+    const go = (a) => send(a);
+    return put(h('h2', {}, `${BOARD[me.at].name}のカード売り場`), h('p', { className: 'note' }, `所持金 ${yen(me.cash)}・カード ${me.cards.length}/${RULES.handMax}枚`),
+      h('div', { className: 'goods' }, s.stock.map((c) => h('div', { className: 'good off' }, h('span', {}), h('b', {}, CARDS[c].name), (() => { const b = btn(`${yen(CARDS[c].price)}で買う`, () => go({ t: 'shopBuy', c })); b.disabled = me.cash < CARDS[c].price || me.cards.length >= RULES.handMax; return b; })(), h('small', {}, CARDS[c].text)))),
+      me.cards.length > 0 && h('p', { className: 'note' }, '手持ちのカードを売る（定価の半額）'),
+      me.cards.length > 0 && h('div', { className: 'btns' }, [...new Set(me.cards)].map((c) => btn(`${CARDS[c].name}を${yen(CARDS[c].price / 2)}で売る`, () => go({ t: 'shopSell', c })))),
+      btn('売り場を出る', () => go({ t: 'end' }), 'main foot'));
+  }
+}
+function cityPanel(put, s, p, me) {
+  const picked = new Set(), ids = deedsAt[me.at];
+  const total = h('p', {}), buy = btn('', () => send({ t: 'buy', ids: [...picked] }), 'main');
+  const goods = h('div', { className: 'goods' }, ids.map((id) => {
+    const d = DEEDS[id], owner = s.owner[id];
+    const box = h('input', { type: 'checkbox', disabled: owner >= 0, on: { change: (e) => { if (e.target.checked) picked.add(id); else picked.delete(id); sum(); } } });
+    return h('label', { className: `good${owner >= 0 ? ' off' : ''}` }, box, h('b', {}, d.title), h('span', { className: 'price' }, yen(d.price)),
+      h('small', {}, owner >= 0 ? `${nameOf(owner)}の物件` : `収益率${d.rate}%・決算で${yen(Math.round(d.price * d.rate / 100))}`));
+  }));
+  function sum() {
+    const cost = costOf(s, p, [...picked]), over = cost > me.cash;
+    const mono = picked.size && ids.every((id) => picked.has(id) || s.owner[id] === p);
+    total.textContent = `所持金 ${yen(me.cash)}${picked.size ? ` → 買ったあと ${yen(me.cash - cost)}` : ''}${over ? '（お金が足りません）' : mono ? '　独占で収益が2倍！' : ''}`;
+    buy.disabled = !picked.size || over; buy.textContent = picked.size ? `${picked.size}件を${yen(cost)}で買う` : '買う物件を選んでください';
+    pad();
+  }
+  put(h('h2', {}, `${BOARD[me.at].name}の物件`), me.half && h('p', { className: 'note' }, '半額クーポン使用中：いちばん高い1件が半額になります'), goods, total, h('div', { className: 'btns foot' }, btn('買わない', () => send({ t: 'end' })), buy));
+  sum();
+}
+
+function onStation(id) {
+  if (!game) return;
+  if (game.s.step === 'move' && myTurn() && game.pickEnd?.(id)) return;
+  const st = BOARD[id], { s } = game;
+  const mine = mySeats()[0] ?? s.turn;
+  sheet(h('h2', {}, st.name), h('div', { className: 'lines' }, st.lines.map((l) => h('span', { style: { '--c': LINES[l][1] } }, LINES[l][0]))),
+    h('p', {}, kindDot(st.kind), `${KIND[st.kind]}の駅・目的地まで${distancesFrom(s.goal)[id]}駅・${nameOf(mine)}から${distancesFrom(id)[s.players[mine].at]}駅`),
+    deedsAt[id] && h('div', { className: 'goods' }, deedsAt[id].map((d) => h('div', { className: 'good off' }, h('span', { className: 'dot', style: { '--c': s.owner[d] >= 0 ? s.players[s.owner[d]].color : '#fff', border: '1px solid #999' } }), h('b', {}, DEEDS[d].title), h('span', { className: 'price' }, yen(DEEDS[d].price)), h('small', {}, `収益率${DEEDS[d].rate}%${s.owner[d] >= 0 ? `・${nameOf(s.owner[d])}の物件` : '・持ち主なし'}`)))),
+    btn('閉じる', closeSheet));
+}
+function playerSheet(i) {
+  const { s } = game, p = s.players[i], deeds = deedsOf(s, i), places = [...new Set(deeds.map((d) => d.at))];
+  const mine = mySeats().includes(i);
+  sheet(h('h2', {}, p.name), h('p', {}, `所持金 ${yen(p.cash)}／総資産 ${yen(assetsOf(s, i))}`, h('br'), `次の決算の収益 ${yen(incomeOf(s, i))}`, h('br'), `いる駅 ${BOARD[p.at].name}（目的地まで${goalDistance(s, i)}駅）`),
+    h('h3', {}, `カード ${p.cards.length}枚`), mine ? h('p', {}, p.cards.map((c) => CARDS[c].name).join('、') || 'なし') : h('p', { className: 'note' }, '中身は本人だけが見られます'),
+    h('h3', {}, `物件 ${deeds.length}件`), deeds.length ? h('ul', {}, places.map((at) => h('li', {}, h('b', {}, BOARD[at].name + (isMonopoly(s, at) ? '（独占）' : '')), `：${deeds.filter((d) => d.at === at).map((d) => d.title).join('、')}`))) : h('p', {}, 'なし'),
+    h('div', { className: 'btns' }, btn('いる駅を見る', () => { closeSheet(); board.focus(p.at); }), btn('閉じる', closeSheet)));
+}
+function useSheet(c) {
+  const { s } = game, card = CARDS[c], go = (to) => { closeSheet(); send({ t: 'card', c, ...(to == null ? {} : { to }) }); };
+  const choice = card.needs === 'number' ? [1, 2, 3, 4, 5, 6].map((n) => btn(String(n), () => go(n))) : card.needs === 'player' ? s.players.map((p, i) => i !== s.turn && btn(p.name, () => go(i))) : null;
+  sheet(h('h2', {}, card.name), h('p', {}, card.text), choice ? [h('h3', {}, card.needs === 'number' ? '進む数を選ぶ' : '相手を選ぶ'), h('div', { className: 'btns' }, choice)] : btn('このカードを使う', () => go(), 'main'), btn('やめる', closeSheet));
+}
+
+function rankList(order, values, extra) {
+  const max = Math.max(1, ...values);
+  return h('div', { className: 'rank' }, order.map((p, k) => h('div', { style: { '--c': game.s.players[p].color, '--w': `${Math.max(0, values[p] / max * 100)}%` } }, h('span', { className: 'num' }, k + 1), h('b', {}, nameOf(p)), h('b', {}, yen(values[p])), h('div', { className: 'bar' }), extra && h('small', {}, extra(p)))));
+}
+function settleSheet(e) {
+  return new Promise((done) => {
+    const box = $('sheet'), timer = setTimeout(() => box.close(), 15000);
+    box.addEventListener('close', () => { clearTimeout(timer); done(); }, { once: true });
+    sheet(h('h2', {}, `${e.year}年目の決算`), h('p', { className: 'note' }, '所持金と物件の合計で順位が決まります。'), rankList(e.order, e.assets, (p) => `物件の収益 ${yen(e.income[p])}`), btn('つぎへ', () => box.close(), 'main'));
+  });
+}
+function result() {
+  const { s } = game, order = ranking(s), total = s.players.map((_, i) => assetsOf(s, i));
+  if (game.local) store.set('local', null);
+  sheet(h('h2', {}, `優勝は${nameOf(order[0])}！`), rankList(order, total, (p) => `物件 ${deedsOf(s, p).length}件・所持金 ${yen(s.players[p].cash)}`),
+    game.local ? btn('もう一度遊ぶ', () => { closeSheet(); game = null; soloSetup(); }, 'main') : mySeats().length > 0 && btn('同じ部屋でもう一度', () => room.backToLobby(snap.info.game).catch((e) => fail(why(e))), 'main'),
+    h('div', { className: 'btns' }, btn('盤面を見る', closeSheet), btn('ホームへ', goHome)));
+}
+
+function showHelp() {
+  sheet(h('h2', {}, '遊び方'),
+    h('ul', {}, ['サイコロの目の数だけ、ちょうど進みます。乗り換えも自由です。来た道をその場で引き返せるのは終点だけです。',
+      '目的地に一番乗りすると到着金がもらえ、次の目的地が決まります。', '物件の駅（白い四角）に止まると物件を買えます。毎年3月の決算で収益が入り、1駅の物件を全部持つと収益が2倍になります。',
+      '最後の決算で、所持金と物件の合計がいちばん多い人の勝ちです。'].map((t) => h('li', {}, t))),
+    h('h3', {}, '駅の種類'), h('ul', {}, [['plus', 'お金がもらえる。夏は2倍、冬は半分'], ['minus', 'お金を失う。夏は半分、冬は2倍'], ['card', 'カードを1枚もらえる'], ['shop', 'カードを売り買いできる'], ['city', '物件を買える。目的地にもなる']].map(([k, t]) => h('li', {}, kindDot(k), h('b', {}, KIND[k]), `：${t}`))),
+    h('h3', {}, 'スカンピン'), h('p', {}, 'だれかが目的地に着くと、いちばん遠い人に付いて毎月悪さをします。ほかの人とすれ違えば押し付けられます。長く居座ると大スカンピンに変身するので、早めに手放しましょう。'),
+    btn('閉じる', closeSheet, 'main'));
+}
+$('menu').addEventListener('click', () => {
+  const url = room && `${location.origin}${location.pathname}?room=${room.code}`;
+  const free = !game.local && !mySeats().length ? game.start.players.map((p, i) => !p.cpu && btn(`${p.name}の席で続ける`, () => { closeSheet(); room.takeSeat(i).catch((e) => fail(why(e))); })).filter(Boolean) : [];
+  sheet(h('h2', {}, 'メニュー'), room && h('p', {}, '部屋番号 ', h('b', { className: 'num' }, room.code)), free.length > 0 && [h('p', { className: 'note' }, '観戦中です。別の端末から続きを遊ぶときは、自分の席を選んでください。'), h('div', { className: 'btns' }, free)],
+    h('div', { className: 'btns' }, btn(speed < 1 ? '演出：速い' : '演出：ふつう', (e) => { speed = speed < 1 ? 1 : 0.4; store.set('fast', speed < 1); e.currentTarget.textContent = speed < 1 ? '演出：速い' : '演出：ふつう'; }), btn('遊び方', showHelp),
+      url && btn('招待リンクをコピー', async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(url); b.textContent = 'コピーしました'; } catch { b.textContent = url; } }), btn('ホームへ', goHome)),
+    h('p', { className: 'note' }, game.local ? '途中の対戦はこの端末に保存され、ホームから続きを遊べます。' : 'ホームへ戻っても、同じリンクを開けば続きから遊べます。'),
+    h('h3', {}, 'これまでの出来事'), h('div', { className: 'log' }, game.feed.map((t) => h('div', {}, t))), btn('閉じる', closeSheet));
+});
+$('goal').addEventListener('click', () => board.focus(game.s.goal));
+$('see-goal').addEventListener('click', () => board.focus(game.s.goal));
+$('see-me').addEventListener('click', () => board.focus(game.s.players[game.s.turn].at));
+$('see-all').addEventListener('click', () => board.showAll());
+setInterval(() => { if (game && !busy && !myTurn() && !$('game').hidden && game.s.step !== 'over') panel(); }, 5000);
+
+// 対戦中に再読み込みしても、そのまま席に戻る
+if (invite && store.get('last') === invite && store.get('name')) enter(invite, false);
