@@ -55,3 +55,5 @@ export const PEST = `<path d="M75 71 82 46" stroke="#6d4327" stroke-width="4" st
 <ellipse cx="50" cy="42" rx="18" ry="15" fill="#f0d9b5" stroke="#2b2220" stroke-width="3"/><path d="M37 48Q43 53 50 50 57 53 63 48 62 64 50 76 38 64 37 48Z" fill="#fff" stroke="#2b2220" stroke-width="2.500" stroke-linejoin="round"/>
 <path d="M37 37 46 40M63 37 54 40" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M39 43Q42 46 46 43M54 43Q58 46 61 43" stroke="#2b2220" stroke-width="2.800" fill="none" stroke-linecap="round"/><ellipse cx="50" cy="47" rx="3.500" ry="3" fill="#d98a6a"/>
 <path d="M12 34Q34 8 50 5 66 8 88 34L77 31 73 37 66 30Q50 26 34 30L28 36 24 31Z" fill="#cfa75a" stroke="#2b2220" stroke-width="3" stroke-linejoin="round"/><path d="M50 6 42 27M50 6 60 27M36 14 25 29" stroke="#8f6c2f" stroke-width="2" fill="none"/>`;
+// 目的地の旗。参加者の欄で「目的地までのマス数」の印に使う
+export const FLAG = '<svg class="flag" viewBox="0 0 24 24" role="img" aria-label="目的地まであと"><path d="M5 22V2" stroke="#262b31" stroke-width="3" stroke-linecap="round"/><path d="M6 3h16l-4.5 5.5L22 14H6z" fill="#e0222a"/></svg>';

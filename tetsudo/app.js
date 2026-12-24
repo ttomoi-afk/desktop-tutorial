@@ -2,7 +2,7 @@
 import { BOARD, DEEDS, LINES, TRACKS, deedsAt, distancesFrom, headingOf } from './map.js';
 import { CARDS, FORMS, RULES, VERSION, act, assetsOf, costOf, cpuAction, deedsOf, destinations, goalDistance, grabCost, grabbable, humans, incomeOf, isMonopoly, newGame, nextSteps, offers, pathTo, ranking, seasonOf, targetable, whyNot } from './engine.js';
 import { KINDS } from './cards.js';
-import { FORM_COLOR, PEST, glyph } from './icons.js';
+import { FLAG, FORM_COLOR, PEST, glyph } from './icons.js';
 import { STAGES } from './look.js';
 import { cleanCode, makeCode, openRoom } from './room.js';
 
@@ -314,6 +314,7 @@ const wait = (ms) => new Promise((r) => { if (document.hidden) r(); else setTime
 async function banner(text, cls, ms, pic) { const b = $('banner'); b.replaceChildren(...[pic, h('span', {}, text)].filter(Boolean)); b.className = `on ${cls}`; await wait(ms); b.className = cls; }
 // 絵は自作の決まった文字列だけ。名前などの入力は混ぜない
 function pestPic(form) { const v = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); v.setAttribute('viewBox', '0 0 100 100'); v.setAttribute('class', `pest ${form}`); v.style.setProperty('--pest', FORM_COLOR[form]); v.innerHTML = PEST; return v; }
+function farMark() { const e = h('span', { className: 'far' }); e.innerHTML = `${FLAG}<b class="num"></b><i>マス</i>`; return e; }
 function medal(c) { const e = h('span', { className: 'medal' }); e.innerHTML = glyph(c); return e; }
 const PIPS = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
 async function showDice(dice) {
@@ -336,23 +337,33 @@ async function play(g, ev) {
     const w = note(e);
     if (e.k === 'roll') { await showDice(e.dice); continue; }
     // 自分で歩いた分は、もう画面の上で動かしてある
-    if (e.k === 'move' && trail?.path.join() === e.path.join() && mySeats().includes(e.p)) { trail = null; continue; }
-    if (e.k === 'move') { board.focus(e.path[0], undefined, 250 * speed); await wait(260); await board.walk(e.p, e.path, 230 * speed); continue; }
-    if (e.k === 'fly') { board.focus(e.at); await wait(200); board.place(e.p, e.at); await banner(...w, 1000); continue; }
+    if (e.k === 'move' && trail?.path.join() === e.path.join() && mySeats().includes(e.p)) { trail = null; moved(g, e.p, e.path.at(-1)); continue; }
+    if (e.k === 'move') { board.focus(e.path[0], undefined, 250 * speed); await wait(260); await board.walk(e.p, e.path, 230 * speed); moved(g, e.p, e.path.at(-1)); continue; }
+    if (e.k === 'fly') { board.focus(e.at); await wait(200); board.place(e.p, e.at); moved(g, e.p, e.at); await banner(...w, 1000); continue; }
     if (e.k === 'use') { await banner(...w, 1200, medal(e.card)); continue; }
     if (e.k === 'pest') {
       if (e.dice) await showDice(e.dice);
       await banner(...w, e.what === 'none' || e.what === 'calm' ? 1000 : 2000, pestPic(e.form));
-      if (e.what === 'back') { board.focus(e.path[0], undefined, 250 * speed); await board.walk(e.p, e.path, 230 * speed); }
+      if (e.what === 'back') { board.focus(e.path[0], undefined, 250 * speed); await board.walk(e.p, e.path, 230 * speed); moved(g, e.p, e.path.at(-1)); }
       continue;
     }
     if (e.k.startsWith('pest')) { await banner(...w, e.k === 'pestForm' ? 2200 : 1600, pestPic(e.form)); continue; }
-    if (e.k === 'goal') { board.setGoal(e.at); board.focus(e.at); await banner(...w, 1700); continue; }
+    if (e.k === 'goal') { board.setGoal(e.at); shown.goal = e.at; gauge(); board.focus(e.at); await banner(...w, 1700); continue; }
     if (e.k === 'settle') { await settleSheet(e); continue; }
     if (w && w[0]) await banner(...w, { big: 1800, bad: 1500, good: 1100, '': 900 }[w[1]]);
   }
   if (game === g) render();
 }
+
+// ── 目的地までのマス数。演出の間も駒の動きに合わせるため、いま画面に見せている位置と目的地で数える
+let shown = { goal: 0, me: 0, title: '', at: [] };
+const far = (i) => distancesFrom(shown.goal)[shown.at[i]];
+function gauge() {
+  const { goal, me, title } = shown;
+  $('goal').replaceChildren(h('small', {}, title), h('b', {}, BOARD[goal].name), h('span', {}, 'まで', h('b', { className: 'num' }, far(me)), 'マス'));
+  [...$('players').children].forEach((b, i) => { b.querySelector('.far b').textContent = far(i); });
+}
+function moved(g, i, at) { if (game === g) { shown.at[i] = at; gauge(); } }
 
 // ── 表示
 const SEASON_NAME = { summer: '夏', winter: '冬' };
@@ -360,19 +371,21 @@ function render() {
   const { s } = game, season = SEASON_NAME[seasonOf(s.month)] || (s.month < 6 ? '春' : '秋');
   $('when').replaceChildren(h('span', { className: 'num' }, `${s.month}月`), `${s.year}年目 ${season}`);
   const me = mySeats().includes(s.turn) ? s.turn : mySeats()[0] ?? s.turn;
-  $('goal').replaceChildren(h('small', {}, `目的地${me === s.turn && mySeats().length ? '' : `（${nameOf(me)}から）`}`), h('b', {}, BOARD[s.goal].name), h('span', {}, 'まで', h('b', { className: 'num' }, goalDistance(s, me)), 'マス'));
+const here = s.step === 'move' && trail?.key === trailKey() ? trail.path.at(-1) : null;
+  shown = { goal: s.goal, me, title: `目的地${me === s.turn && mySeats().length ? '' : `（${nameOf(me)}から）`}`, at: s.players.map((q, i) => (i === s.turn ? here ?? q.at : q.at)) };
   const rank = ranking(s);
   $('players').replaceChildren(...s.players.map((p, i) => {
     const off = !game.local && !p.cpu && !snap.online.has(game.start.players[i].cid);
     const b = h('button', { type: 'button', className: `pl${i === s.turn ? ' turn' : ''}${off ? ' off' : ''}`, style: { '--c': p.color }, on: { click: () => playerSheet(i) } },
-      h('b', {}, `${rank.indexOf(i) + 1}位 ${p.name}`), h('span', { className: p.cash < 0 ? 'minus' : '' }, yen(p.cash)));
+      h('b', {}, `${off ? '切断中' : `${rank.indexOf(i) + 1}位`} ${p.name}`), h('span', { className: p.cash < 0 ? 'minus' : '' }, yen(p.cash)), farMark());
     if (s.pest?.on === i) b.append(pestPic(s.pest.form));
     return b;
   }));
+  gauge();
   board.setSeason({ summer: 'summer', winter: 'winter' }[seasonOf(s.month)] || (s.month < 6 ? 'spring' : 'autumn'));
   board.setGoal(s.goal);
   board.setOwners((id) => (deedsAt[id] && isMonopoly(s, id) ? s.players[s.owner[deedsAt[id][0]]].color : ''));
-  board.sync(s, s.step === 'move' && trail?.key === trailKey() ? trail.path.at(-1) : null);
+  board.sync(s, here);
   panel();
 }
 const wide = () => matchMedia('(min-width: 900px)').matches;
@@ -479,7 +492,7 @@ const canStep = () => game && game.s.step === 'move' && myTurn() && !stepping &&
 async function walkOn(ids) {
   if (!canStep()) return;
   const g = game, t = trail; stepping = true; board.setMarks({ path: t.path });
-  for (const id of ids) { const from = t.path.at(-1); t.path = [...t.path, id]; leftSign(g.s.steps - t.path.length + 1); await board.walk(g.s.turn, [from, id], 200 * speed); }
+  for (const id of ids) { const from = t.path.at(-1); t.path = [...t.path, id]; leftSign(g.s.steps - t.path.length + 1); moved(g, g.s.turn, id); await board.walk(g.s.turn, [from, id], 200 * speed); }
   stepping = false;
   if (game === g && trail === t) { board.sync(g.s, t.path.at(-1)); panel(); }
 }
@@ -487,7 +500,7 @@ const stepTo = (id) => { if (canStep() && nextSteps(game.s, game.s.turn, trail.p
 async function stepBack() {
   if (!canStep() || trail.path.length < 2) return;
   const g = game, t = trail, here = t.path.at(-1), from = t.path.at(-2); stepping = true;
-  t.path = t.path.slice(0, -1); board.setMarks({ path: t.path });
+  t.path = t.path.slice(0, -1); board.setMarks({ path: t.path }); moved(g, g.s.turn, from);
   await board.walk(g.s.turn, [here, from], 140 * speed); stepping = false;
   if (game === g && trail === t) { board.sync(g.s, from); panel(); }
 }
@@ -570,7 +583,7 @@ function result() {
 function showHelp() {
   sheet(h('h2', {}, '遊び方'),
     h('ul', {}, ['サイコロの目の数だけ、矢印か駅を押して1マスずつ進みます。乗り換えは自由で、止まる前なら「1マスもどる」でやり直せます。その場で折り返せるのは終点だけです。', '盤面は「−」と「＋」で、全体・広域・周辺・標準・拡大の5段階に切り替わります。まん中を押すと段階を選べます。「盤面を広く」を押すと操作の欄が小さくなります。', 'パソコンでは矢印キーで進み、Backspace でもどれます。',
-      '目的地に一番乗りすると到着金がもらえ、次の目的地が決まります。', '物件の駅（駅舎のあるマス）に止まると物件を買えます。毎年3月の決算で収益が入り、1駅の物件を全部持つと収益が2倍になります。',
+      '目的地に一番乗りすると到着金がもらえ、次の目的地が決まります。名前の欄の赤い旗の数字は、それぞれの目的地までのマス数です。', '物件の駅（駅舎のあるマス）に止まると物件を買えます。毎年3月の決算で収益が入り、1駅の物件を全部持つと収益が2倍になります。',
       '最後の決算で、所持金と物件の合計がいちばん多い人の勝ちです。'].map((t) => h('li', {}, t))),
     h('h3', {}, '駅の種類'), h('ul', {}, [['plus', 'お金がもらえる。夏は2倍、冬は半分'], ['minus', 'お金を失う。夏は半分、冬は2倍'], ['card', 'カードを1枚もらえる'], ['shop', 'カードを売り買いできる'], ['city', '物件を買える。目的地にもなる']].map(([k, t]) => h('li', {}, kindDot(k), h('b', {}, KIND[k]), `：${t}`))),
     h('h3', {}, 'カード'), h('p', {}, `はじめに3枚配られ、手札は${RULES.handMax}枚まで。1回の番に1枚使えます。「進む」カードはサイコロの代わりに、それ以外は使ったあとにサイコロを振れます。毎月のように使って、目的地へ急ぐのが勝つコツです。`), btn('カード図鑑を見る', showCards),
