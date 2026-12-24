@@ -3,6 +3,7 @@
 import * as T from './vendor/three.js';
 import { BOARD, TRACKS, headingOf, wayOf } from './map.js';
 import { Mold, colorNames } from './mold.js';
+import { FORM_COLOR } from './icons.js';
 import { ARROW, DECK_Y, FLAG_POLE, PEST_BODY, STATION_ROOF, TRAIN, WHEEL, palette } from './models.js';
 import { CHUNK, CHUNKS, FLOOR, X0, X1, Y0, Y1, buildChunk, buildFarRails, buildWater, courseOf, rideHeight, stationAt, wheels } from './world.js';
 import { COLS, GUIDE, KY, ROWS, labels } from './layout.js';
@@ -17,7 +18,7 @@ const SHADES = [1, 0.95, 1.05, 0.9, 1, 1, 1, 1];
 
 // 色の番号 → 色の表（256 × 8）。季節が変わったら、この表だけを書き換える
 function paint(tex, season, extra = {}) {
-  const pal = { ...palette(season), body: '#d7141a', pest: '#7d5ba6', ...extra }, d = tex.image.data;
+  const pal = { ...palette(season), body: '#d7141a', pest: FORM_COLOR.normal, ...extra }, d = tex.image.data;
   colorNames().forEach((name, i) => { const v = parseInt((name[0] === '#' ? name : pal[name]).slice(1), 16); for (let r = 0; r < 8; r++) { const o = (r * 256 + i) * 4; for (let k = 0; k < 3; k++) d[o + k] = Math.min(255, ((v >> (16 - k * 8)) & 255) * SHADES[r]); d[o + 3] = 255; } });
   tex.needsUpdate = true; return tex;
 }
@@ -113,7 +114,7 @@ export function createBoard(canvas, { onStation }) {
   let tokens = [], front = 0, goal = -1, ends = null, trail = null, nexts = [];
   const blob = picture(64, 64, (c) => { const g = c.createRadialGradient(32, 32, 6, 32, 32, 32); g.addColorStop(0, 'rgb(20 15 10 / .55)'); g.addColorStop(1, 'rgb(20 15 10 / 0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64); });
   const blobMat = new T.MeshBasicMaterial({ map: blob, transparent: true, depthWrite: false }), trainGeo = geometry(TRAIN), pestGeo = geometry(PEST_BODY);
-  const pestMats = ['#7d5ba6', '#c0143c'].map((c) => { const t = chart(); return { t, c, m: new T.MeshLambertMaterial({ map: t }) }; });
+  const pestMats = Object.fromEntries(Object.entries(FORM_COLOR).map(([f, c]) => { const t = chart(); return [f, { t, c, m: new T.MeshLambertMaterial({ map: t }) }]; })), PEST_SIZE = { normal: 1.15, chibi: 0.8, big: 1.65, storm: 1.25 };
   const flag = new T.Group(), cloth = new T.PlaneGeometry(1.05, 0.66, 8, 1); cloth.translate(0.525, 0, 0);
   add(geometry(FLAG_POLE), solid, false, flag); const flagCloth = add(cloth, new T.MeshLambertMaterial({ color: '#e3161d', side: T.DoubleSide }), false, flag); flagCloth.position.set(0.03, 1.52, 0);
   const halo = add(new T.TorusGeometry(0.5, 0.045, 6, 40), new T.MeshBasicMaterial({ color: '#e3161d' })); halo.rotation.x = -Math.PI / 2; halo.receiveShadow = false;
@@ -147,7 +148,7 @@ export function createBoard(canvas, { onStation }) {
     ripple.offset.set(clock * 0.012, Math.sin(clock * 0.3) * 0.02 + clock * 0.006); spinners.forEach((m, i) => { m.rotation.z = -clock * 0.28 + i; });
     tokens.forEach((t, i) => {
       const s = t.scale * k * 0.96; t.group.position.set(t.x, t.y, t.z); t.group.scale.setScalar(s); t.group.rotation.y = t.yaw;
-      t.pest.visible = !!t.curse; if (t.curse) { const big = t.curse === 'huge'; t.pest.material = pestMats[+big].m; const q = (big ? 1.15 : 0.85) * k * Math.max(0.8, t.scale); t.pest.scale.setScalar(q); t.pest.position.set(t.x + 0.42 * k, t.y + (0.52 + beat * 0.12) * k, t.z + 0.02); t.pest.rotation.y = 0.25 - beat * 0.4; }
+      t.pest.visible = !!t.curse; if (t.curse) { t.pest.material = pestMats[t.curse].m; const q = PEST_SIZE[t.curse] * k * Math.max(0.8, t.scale); t.pest.scale.setScalar(q); t.pest.position.set(t.x + 0.52 * k, t.y + (0.6 + beat * 0.12) * k, t.z + 0.1 * k); t.pest.rotation.y = t.curse === 'storm' && !calm ? clock * 7 : 0.25 - beat * 0.4; }
     });
     flag.visible = halo.visible = beam.visible = goal >= 0;
     if (goal >= 0) {
@@ -228,16 +229,17 @@ export function createBoard(canvas, { onStation }) {
       for (const t of tokens) { t.group.removeFromParent(); t.pest.removeFromParent(); t.colors.dispose(); }
       tokens = players.map((q) => {
         const tex = paint(chart(), season || 'spring', { body: q.color }), group = new T.Group(), train = add(trainGeo, new T.MeshLambertMaterial({ map: tex }), false, group), shade = new T.Mesh(new T.PlaneGeometry(1.5, 0.75), blobMat); train.receiveShadow = false; shade.rotation.x = -Math.PI / 2; shade.position.y = 0.012; shade.renderOrder = 1; group.add(shade); scene.add(group);
-        const pest = add(pestGeo, pestMats[0].m); pest.visible = false; pest.receiveShadow = false; return { x: 0, y: DECK_Y, z: 0, yaw: -0.42, scale: 1, color: q.color, letter: [...q.name][0] || '?', group, pest, colors: tex, curse: '' };
+        const pest = add(pestGeo, pestMats.normal.m); pest.visible = false; pest.receiveShadow = false; return { x: 0, y: DECK_Y, z: 0, yaw: -0.42, scale: 1, color: q.color, letter: [...q.name][0] || '?', group, pest, colors: tex, curse: '' };
       });
     },
-    setSeason(name) { if (season === name) return; season = name; paint(colors, name); pestMats.forEach((p) => paint(p.t, name, { pest: p.c })); tokens.forEach((t) => paint(t.colors, name, { body: t.color })); wake(); },
+    setSeason(name) { if (season === name) return; season = name; paint(colors, name); Object.values(pestMats).forEach((p) => paint(p.t, name, { pest: p.c })); tokens.forEach((t) => paint(t.colors, name, { body: t.color })); wake(); },
     // 状態に合わせて駒を置く。here を渡すと、手番の人だけその駅に置く（1マスずつ進めている途中）
     sync(s, here) {
       const byPlace = new Map(); s.players.forEach((q, i) => { const id = i === s.turn && here != null ? here : q.at; byPlace.set(id, [...(byPlace.get(id) || []), i]); });
       for (const [id, list] of byPlace) list.forEach((i, n) => seat(tokens[i], id, n, list.length));
-      tokens.forEach((t, i) => { t.curse = s.pest?.on === i ? (s.pest.big ? 'huge' : 'pest') : ''; }); front = s.turn; wake();
+      tokens.forEach((t, i) => { t.curse = s.pest?.on === i ? s.pest.form : ''; }); front = s.turn; wake();
     },
+    place(i, id) { seat(tokens[i], id, 0, 1); front = i; wake(); },
     setGoal(id) { goal = id; wake(); },
     setOwners(colorAt) { const now = BOARD.map((s) => colorAt(s.id) || ''); if (now.some((x, i) => x !== (owners[i] || ''))) { owners = now; dress(); wake(); } },
     // 止まれる駅の印、歩いてきた道、次に進める向きの矢印

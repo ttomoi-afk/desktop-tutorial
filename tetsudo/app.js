@@ -1,7 +1,8 @@
 // app.js — 画面と進行。ルールは engine.js、通信は room.js、盤面は board.js（立体）か board-flat.js（平面）。
 import { BOARD, DEEDS, LINES, TRACKS, deedsAt, distancesFrom, headingOf } from './map.js';
-import { CARDS, RULES, VERSION, act, assetsOf, costOf, cpuAction, deedsOf, destinations, goalDistance, humans, incomeOf, isMonopoly, newGame, nextSteps, pathTo, ranking, seasonOf } from './engine.js';
-import { PEST } from './layout.js';
+import { CARDS, FORMS, RULES, VERSION, act, assetsOf, costOf, cpuAction, deedsOf, destinations, goalDistance, grabCost, grabbable, humans, incomeOf, isMonopoly, newGame, nextSteps, offers, pathTo, ranking, seasonOf, targetable, whyNot } from './engine.js';
+import { KINDS } from './cards.js';
+import { FORM_COLOR, PEST, glyph } from './icons.js';
 import { cleanCode, makeCode, openRoom } from './room.js';
 
 const $ = (id) => document.getElementById(id);
@@ -55,7 +56,7 @@ if (invite) {
   $('invited').hidden = false; $('invited').textContent = `部屋 ${invite} に招待されています`;
   $('online-new').hidden = true; $('accept').hidden = false;
 }
-$('resume').hidden = !store.get('local');
+$('resume').hidden = store.get('local')?.v !== VERSION;
 
 const WHY = {
   denied: 'オンライン対戦の準備がまだ終わっていません。Firebase のルールに「rail」の設定を追加してください（手順は tetsudo/README.md）。',
@@ -74,14 +75,14 @@ $('join').addEventListener('submit', async (e) => {
   await enter(code, how === 'new');
 });
 $('solo').addEventListener('click', soloSetup);
-$('resume').addEventListener('click', () => { const v = store.get('local'); if (v) openGame('local', v.start, v.log, true); });
+$('resume').addEventListener('click', () => { const v = store.get('local'); if (v?.v === VERSION) openGame('local', v.start, v.log, true); });
 $('help').addEventListener('click', showHelp);
 
 function goHome() {
   room?.close(); room = null; snap = null; game = null; satOnce = false; closeSheet();
   store.set('last', null); history.replaceState(null, '', location.pathname + (new URLSearchParams(location.search).has('emu') ? '?emu' : ''));
   $('online-new').hidden = false; $('accept').hidden = true; $('invited').hidden = true; $('home-error').textContent = '';
-  $('resume').hidden = !store.get('local');
+  $('resume').hidden = store.get('local')?.v !== VERSION;
   show('home');
 }
 
@@ -183,7 +184,7 @@ function soloSetup() {
   $('start').onclick = () => {
     const players = set.seats.map((x, i) => !x.off && { name: x.name.trim() || `${i + 1}人目`, color: COLORS[i], cpu: x.cpu }).filter(Boolean);
     const start = { seed: rand32(), years: set.years, players };
-    store.set('local', { start, log: [] });
+    store.set('local', { v: VERSION, start, log: [] });
     openGame('local', start, []);
   };
   $('leave').textContent = 'もどる'; $('leave').onclick = goHome;
@@ -243,7 +244,7 @@ async function pump(quiet = false) {
 async function send(a) {
   if (!game || busy || sending) return;
   a = { p: game.s.turn, ...a, x: rand32() };
-  if (game.local) { game.log.push(a); store.set('local', { start: game.start, log: game.log }); return pump(); }
+  if (game.local) { game.log.push(a); store.set('local', { v: VERSION, start: game.start, log: game.log }); return pump(); }
   sending = true; render();
   try { await room.append(snap.info.game, game.log.length, a); } catch (e) { fail(why(e)); }
   sending = false;
@@ -252,27 +253,50 @@ async function send(a) {
 
 const nameOf = (p) => game.s.players[p].name;
 const deedNames = (ids) => ids.map((i) => DEEDS[i].title).join('、');
+const cardNames = (list) => list.map((c) => `「${CARDS[c].name}」`).join('');
+const STATUS = (q) => [q.rest && `あと${q.rest}回休み`, q.pace && ({ 0: `あと${q.pace.left}回は1マスしか進めない`, 2: '次のサイコロは1か2だけ', 3: '次のサイコロは1〜3だけ' }[q.pace.max]), q.sealed && `あと${q.sealed}回の番はカードを使えない`,
+  q.sale && `次に買う物件1件が${q.sale === 90 ? '9割引' : '半額'}`, q.safe && `マイナスよけ：あと${q.safe}回の番`].filter(Boolean);
 // 出来事を文にする
 function words(e) {
-  const n = e.p != null ? nameOf(e.p) : '', boss = e.big ? '大スカンピン' : 'スカンピン';
+  const n = e.p != null ? nameOf(e.p) : '', boss = e.form ? FORMS[e.form].name : '';
   switch (e.k) {
-    case 'roll': return [`${n}は${e.dice.length > 1 ? `${e.dice.join('＋')}＝` : ''}${e.dice.reduce((a, b) => a + b)}の目`, ''];
+    case 'roll': return [`${n}は${e.dice.length > 1 ? `${e.dice.join('＋')}＝` : ''}${e.dice.reduce((a, b) => a + b)}の目${e.only ? '。でも進めるのは1マスだけ' : ''}`, ''];
     case 'use': return [`${n}は「${CARDS[e.card].name}」を使った${CARDS[e.card].needs === 'player' ? `（相手: ${nameOf(e.to)}）` : ''}`, ''];
-    case 'warp': return [`${n}は${BOARD[e.at].name}へ飛んだ`, ''];
+    case 'fly': return [`${n}は${BOARD[e.at].name}へ飛んだ`, ''];
+    case 'worn': return [`${n}の「${CARDS[e.card].name}」は使い切って、なくなった`, ''];
+    case 'shield': return [`${n}は身代わり地蔵に守られた`, 'good'];
+    case 'take': return [`${n}は${nameOf(e.from)}から「${CARDS[e.card].name}」をもらった`, 'bad'];
+    case 'lost': return [`${n}は${cardNames(e.cards)}をなくした`, 'bad'];
+    case 'drop': return [`${n}は「${CARDS[e.card].name}」を捨てた`, ''];
+    case 'grab': return [`${n}は${nameOf(e.from)}の${deedNames(e.ids)}を${yen(e.cost)}で買い取った${e.monopoly ? `。${BOARD[DEEDS[e.ids[0]].at].name}を独占！` : ''}`, 'big'];
+    case 'split': return [`みんなで割り勘。全員の所持金が${yen(e.amount)}になった`, 'big'];
+    case 'purse': return [`${n}と${nameOf(e.q)}の所持金が入れ替わった`, 'big'];
+    case 'gamble': return e.amount ? [`大当たり！ ${n}は${yen(e.amount)}もらった`, 'big'] : [`${n}の「いちかばちか」ははずれ`, ''];
+    case 'dup': return [`${n}は「${CARDS[e.card].name}」を2枚にふやした`, 'good'];
+    case 'pack': return [e.cards.length ? `おたのしみ袋から${cardNames(e.cards)}が出た` : `${n}は手札がいっぱいで受け取れなかった`, 'good'];
+    case 'bill': return [`${n}はツケの請求書${e.count}枚で${yen(e.amount)}払った`, 'bad'];
+    case 'rest': return [`${n}は1回休み`, ''];
+    case 'share': return [`${n}はおすそわけ券で${yen(e.amount)}もらった`, 'good'];
     case 'plus': return [`${n}は${yen(e.amount)}もらった`, 'good'];
     case 'minus': return [`${n}は${yen(e.amount)}失った`, 'bad'];
     case 'card': return [e.full ? `${n}は手持ちがいっぱいで「${CARDS[e.card].name}」を受け取れなかった` : `${n}は「${CARDS[e.card].name}」を手に入れた`, 'good'];
-    case 'arrive': return [`${n}が目的地の${BOARD[e.at].name}に一番乗り！ ${yen(e.amount)}もらった`, 'big'];
+    case 'arrive': return [`${n}が目的地の${BOARD[e.at].name}に一番乗り！ ${yen(e.amount)}もらった${e.twice ? '（お祝い2倍）' : ''}`, 'big'];
     case 'goal': return [`次の目的地は${BOARD[e.at].name}`, 'big'];
     case 'pestOn': return [`いちばん遠い${n}に${boss}が付いた`, 'bad'];
-    case 'pestMove': return [`${nameOf(e.from)}とすれ違って、${boss}が${n}に移った`, 'bad'];
-    case 'pestBig': return [`${n}に付いたスカンピンが、大スカンピンに変身した！`, 'bad'];
-    case 'pestCalm': return ['大スカンピンは、もとのスカンピンに戻った', ''];
+    case 'pestMove': return [`${boss}が${nameOf(e.from)}から${n}に移った`, 'bad'];
+    case 'pestForm': return [{ big: `${n}の貧乏神が、大貧乏神に変身した！`, chibi: `${n}の貧乏神が小さくなって、ちび貧乏神になった`, storm: `${n}の貧乏神が回りだし、つむじ風になった！` }[e.form], 'bad'];
+    case 'pestCalm': return [`${boss}は、もとの貧乏神に戻った`, ''];
     case 'pest': return [{
       cash: `${boss}が${n}の${yen(e.amount)}を使い込んだ`, sell: `${boss}が${n}の${e.ids && deedNames(e.ids)}を${yen(e.amount || 0)}で売り払った`,
-      card: `${boss}が${n}の「${CARDS[e.card]?.name}」をなくした`, deeds: `${boss}が${n}の${e.ids && deedNames(e.ids)}を手放した`,
-      hand: `${boss}が${n}のカードを全部捨てた`, guard: `${n}はお守りで大スカンピンの悪さを防いだ`, none: `${boss}は昼寝をしている`,
-    }[e.what], e.what === 'guard' ? 'good' : e.what === 'none' ? '' : 'bad'];
+      card: `${boss}が${n}の「${CARDS[e.card]?.name}」を捨てた`, peddle: `${boss}が${n}のお金で「${CARDS[e.card]?.name}」を2倍の${yen(e.amount || 0)}で買ってきた`,
+      deed: `${boss}が${n}のお金で${e.ids && deedNames(e.ids)}を3倍の${yen(e.amount || 0)}で買ってきた`, lazy: `${boss}が節約を始めた。${n}の次のサイコロは1か2だけ`,
+      back: `${boss}が忘れ物。${n}は${(e.path?.length || 1) - 1}マス逆もどり`, sneeze: `${boss}が大きなくしゃみ！ ${e.q != null && nameOf(e.q)}が目的地の近くまで飛ばされた`,
+      pocket: `${boss}が${n}におこづかい${yen(e.amount || 0)}をねだった`, find: `${boss}が${n}に「${CARDS[e.card]?.name}」を拾ってきた`,
+      dice: `${boss}がサイコロ5個を振った。${n}は合計×1,000万円で${yen(e.amount || 0)}失った`, deeds: `${boss}が${n}の${e.ids && deedNames(e.ids)}を手放した`,
+      hand: `${boss}が${n}のカードを全部捨てた`, bills: `${boss}が${n}にツケの請求書を3枚押し付けた`,
+      storm: `${boss}が近くの物件を吹き飛ばした。${e.ids && deedNames(e.ids)}（${e.hit?.map(nameOf).join('、')}）が空き物件に`, calm: `${boss}のまわりには、吹き飛ばす物件がなかった`,
+      guard: `${n}はお守りで${boss}の悪さを防いだ`, none: `${boss}は昼寝をしている`,
+    }[e.what], e.what === 'guard' || e.what === 'find' ? 'good' : e.what === 'none' || e.what === 'calm' ? '' : 'bad'];
     case 'debt': return [`${n}は借金の穴埋めに${e.ids.length ? `${deedNames(e.ids)}を売った` : '売る物件がない'}${e.left ? `。残りの借金は${yen(-e.left)}` : ''}`, 'bad'];
     case 'buy': return [`${n}は${deedNames(e.ids)}を買った（${yen(e.cost)}）${e.monopoly ? `。${BOARD[DEEDS[e.ids[0]].at].name}を独占！` : ''}`, e.monopoly ? 'big' : ''];
     case 'shopBuy': return [`${n}は「${CARDS[e.card].name}」を買った`, ''];
@@ -286,7 +310,10 @@ function words(e) {
 function note(e) { const w = words(e); if (w) { game.feed.unshift(w[0]); game.feed.length = Math.min(80, game.feed.length); } return w; }
 
 const wait = (ms) => new Promise((r) => { if (document.hidden) r(); else setTimeout(r, ms * speed); });
-async function banner(text, cls, ms) { const b = $('banner'); b.textContent = text; b.className = `on ${cls}`; await wait(ms); b.className = cls; }
+async function banner(text, cls, ms, pic) { const b = $('banner'); b.replaceChildren(...[pic, h('span', {}, text)].filter(Boolean)); b.className = `on ${cls}`; await wait(ms); b.className = cls; }
+// 絵は自作の決まった文字列だけ。名前などの入力は混ぜない
+function pestPic(form) { const v = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); v.setAttribute('viewBox', '0 0 100 100'); v.setAttribute('class', `pest ${form}`); v.style.setProperty('--pest', FORM_COLOR[form]); v.innerHTML = PEST; return v; }
+function medal(c) { const e = h('span', { className: `medal k-${CARDS[c].kind}` }); e.innerHTML = glyph(c); return e; }
 const PIPS = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
 async function showDice(dice) {
   const box = $('dice'), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -310,7 +337,15 @@ async function play(g, ev) {
     // 自分で歩いた分は、もう画面の上で動かしてある
     if (e.k === 'move' && trail?.path.join() === e.path.join() && mySeats().includes(e.p)) { trail = null; continue; }
     if (e.k === 'move') { board.focus(e.path[0], undefined, 250 * speed); await wait(260); await board.walk(e.p, e.path, 230 * speed); continue; }
-    if (e.k === 'warp') { board.focus(e.at); await banner(...w, 1100); continue; }
+    if (e.k === 'fly') { board.focus(e.at); await wait(200); board.place(e.p, e.at); await banner(...w, 1000); continue; }
+    if (e.k === 'use') { await banner(...w, 1200, medal(e.card)); continue; }
+    if (e.k === 'pest') {
+      if (e.dice) await showDice(e.dice);
+      await banner(...w, e.what === 'none' || e.what === 'calm' ? 1000 : 2000, pestPic(e.form));
+      if (e.what === 'back') { board.focus(e.path[0], undefined, 250 * speed); await board.walk(e.p, e.path, 230 * speed); }
+      continue;
+    }
+    if (e.k.startsWith('pest')) { await banner(...w, e.k === 'pestForm' ? 2200 : 1600, pestPic(e.form)); continue; }
     if (e.k === 'goal') { board.setGoal(e.at); board.focus(e.at); await banner(...w, 1700); continue; }
     if (e.k === 'settle') { await settleSheet(e); continue; }
     if (w && w[0]) await banner(...w, { big: 1800, bad: 1500, good: 1100, '': 900 }[w[1]]);
@@ -330,7 +365,7 @@ function render() {
     const off = !game.local && !p.cpu && !snap.online.has(game.start.players[i].cid);
     const b = h('button', { type: 'button', className: `pl${i === s.turn ? ' turn' : ''}${off ? ' off' : ''}`, style: { '--c': p.color }, on: { click: () => playerSheet(i) } },
       h('b', {}, `${rank.indexOf(i) + 1}位 ${p.name}`), h('span', { className: p.cash < 0 ? 'minus' : '' }, yen(p.cash)));
-    if (s.pest?.on === i) { const v = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); v.setAttribute('viewBox', '0 0 100 100'); if (s.pest.big) v.classList.add('huge'); v.innerHTML = PEST; b.append(v); }
+    if (s.pest?.on === i) b.append(pestPic(s.pest.form));
     return b;
   }));
   board.setSeason({ summer: 'summer', winter: 'winter' }[seasonOf(s.month)] || (s.month < 6 ? 'spring' : 'autumn'));
@@ -342,6 +377,9 @@ function render() {
 const wide = () => matchMedia('(min-width: 900px)').matches;
 const pad = () => { const px = $('tools').offsetHeight + (wide() ? 0 : $('panel').offsetHeight); board.setPad(px); $('map').style.setProperty('--pad', px + 'px'); };
 
+// 手札のカード。押すと説明が出る。why は今使えない理由
+const cardButton = (c, n, why, click) => h('button', { type: 'button', className: `kard k-${CARDS[c].kind}${why ? ' off' : ''}`, on: { click } }, medal(c), h('span', {}, h('b', {}, CARDS[c].name + (n > 1 ? ` ×${n}` : '')), h('small', {}, CARDS[c].passive ? '持つだけで効く' : why || KINDS[CARDS[c].kind])));
+const cardFace = (c) => h('div', { className: `face-up k-${CARDS[c].kind}` }, h('div', {}, medal(c), h('span', {}, h('small', {}, KINDS[CARDS[c].kind]), h('b', {}, CARDS[c].name))), h('p', {}, CARDS[c].text), CARDS[c].tip && h('p', { className: 'tip' }, h('b', {}, 'コツ'), CARDS[c].tip));
 function panel() {
   const { s } = game, box = $('panel'), p = s.turn, me = s.players[p];
   if (stepping) return;
@@ -354,21 +392,23 @@ function panel() {
   if (!myTurn()) {
     if (sending) return put(h('p', { className: 'note' }, '送信中…'));
     const off = !snap?.online.has(game.start.players[p].cid), slow = Date.now() - since > 60000;
-    return put(h('h2', {}, `${me.name}の番です`), h('p', { className: 'note' }, off ? '接続が切れています。戻るまで待つか、コンピューターに任せられます。' : { act: 'サイコロかカードを選んでいます', move: '行き先を選んでいます', city: `${BOARD[me.at].name}で物件を選んでいます`, shop: 'カード売り場にいます' }[s.step]),
+    return put(h('h2', {}, `${me.name}の番です`), h('p', { className: 'note' }, off ? '接続が切れています。戻るまで待つか、コンピューターに任せられます。' : { act: 'サイコロかカードを選んでいます', move: '行き先を選んでいます', city: `${BOARD[me.at].name}で物件を選んでいます`, shop: 'カード売り場にいます', steal: 'もらうカードを選んでいます' }[s.step]),
       comeBack, mySeats().length > 0 && (off || slow) && humans(s) > 1 && btn(`${me.name}の番をコンピューターに任せる`, () => send({ t: 'cpu', p })));
   }
   const who = game.local && mySeats().length > 1 ? `${me.name}の番` : 'あなたの番';
   if (s.step === 'act') {
-    const kinds = Object.keys(CARDS).filter((c) => me.cards.includes(c));
+    const kinds = Object.keys(CARDS).filter((c) => me.cards.includes(c)), status = STATUS(me), pest = s.pest?.on === p && s.pest;
     board.focus(me.at);
     return put(h('h2', {}, `${who}：${BOARD[me.at].name}`),
-      (me.slow || me.half) && h('p', { className: 'note' }, [me.slow && 'のろのろ運転中（サイコロの目は1〜3）', me.half && '半額クーポン使用中'].filter(Boolean).join('　')),
+      pest && h('p', { className: 'haunt' }, pestPic(pest.form), h('span', {}, h('b', {}, `${FORMS[pest.form].name}が付いています`), pest.form === 'normal' ? 'だれかに追いつくか追い越すと、押し付けられます' : `もとの貧乏神に戻るまで、あと${pest.left}回`)),
+      status.length > 0 && h('p', { className: 'note' }, status.join('／')),
       btn('サイコロを振る', () => send({ t: 'roll' }), 'main'),
-      kinds.length > 0 && h('p', { className: 'note' }, s.used ? 'カードは1回の番に1枚まで。このままサイコロを振ってください。' : `カード ${me.cards.length}/${RULES.handMax}枚（1回の番に1枚まで使えます）`),
-      kinds.length > 0 && h('div', { className: 'hand' }, kinds.map((c) => {
-        const n = me.cards.filter((x) => x === c).length, b = h('button', { type: 'button', className: 'ticket', disabled: s.used || CARDS[c].passive || (c === 'half' && me.half), on: { click: () => useSheet(c) } }, CARDS[c].name + (n > 1 ? ` ×${n}` : ''), h('small', {}, CARDS[c].text));
-        return b;
-      })));
+      kinds.length > 0 && h('p', { className: 'note' }, s.used ? 'カードは1回の番に1枚まで。このままサイコロを振ってください。' : `カード ${me.cards.length}/${RULES.handMax}枚（押すと説明が出ます。使えるのは1回の番に1枚）`),
+      kinds.length > 0 && h('div', { className: 'hand' }, kinds.map((c) => cardButton(c, me.cards.filter((x) => x === c).length, whyNot(s, p, c), () => useSheet(c)))));
+  }
+  if (s.step === 'steal') {
+    const from = s.players[s.aim], kinds = Object.keys(CARDS).filter((c) => c !== 'bill' && from.cards.includes(c));
+    return put(h('h2', {}, `${from.name}の手札から1枚もらう`), h('div', { className: 'hand' }, kinds.map((c) => cardButton(c, from.cards.filter((x) => x === c).length, '', () => sheet(cardFace(c), btn('このカードをもらう', () => { closeSheet(); send({ t: 'take', c }); }, 'main'), btn('ほかのカードを見る', closeSheet))))));
   }
   if (s.step === 'move') return movePanel(put, s, p);
   board.focus(me.at);
@@ -376,9 +416,9 @@ function panel() {
   if (s.step === 'shop') {
     const go = (a) => send(a);
     return put(h('h2', {}, `${BOARD[me.at].name}のカード売り場`), h('p', { className: 'note' }, `所持金 ${yen(me.cash)}・カード ${me.cards.length}/${RULES.handMax}枚`),
-      h('div', { className: 'goods' }, s.stock.map((c) => h('div', { className: 'good off' }, h('span', {}), h('b', {}, CARDS[c].name), (() => { const b = btn(`${yen(CARDS[c].price)}で買う`, () => go({ t: 'shopBuy', c })); b.disabled = me.cash < CARDS[c].price || me.cards.length >= RULES.handMax; return b; })(), h('small', {}, CARDS[c].text)))),
+      h('div', { className: 'goods' }, s.stock.map((c) => h('div', { className: 'good off' }, medal(c), h('b', {}, CARDS[c].name), (() => { const b = btn(`${yen(CARDS[c].price)}で買う`, () => go({ t: 'shopBuy', c })); b.disabled = me.cash < CARDS[c].price || me.cards.length >= RULES.handMax; return b; })(), h('small', {}, CARDS[c].text)))),
       me.cards.length > 0 && h('p', { className: 'note' }, '手持ちのカードを売る（定価の半額）'),
-      me.cards.length > 0 && h('div', { className: 'btns' }, [...new Set(me.cards)].map((c) => btn(`${CARDS[c].name}を${yen(CARDS[c].price / 2)}で売る`, () => go({ t: 'shopSell', c })))),
+      me.cards.length > 0 && h('div', { className: 'btns' }, [...new Set(me.cards)].map((c) => btn(CARDS[c].price ? `${CARDS[c].name}を${yen(CARDS[c].price / 2)}で売る` : `${CARDS[c].name}を引き取ってもらう`, () => go({ t: 'shopSell', c })))),
       btn('売り場を出る', () => go({ t: 'end' }), 'main foot'));
   }
 }
@@ -398,7 +438,7 @@ function cityPanel(put, s, p, me) {
     buy.disabled = !picked.size || over; buy.textContent = picked.size ? `${picked.size}件を${yen(cost)}で買う` : '買う物件を選んでください';
     pad();
   }
-  put(h('h2', {}, `${BOARD[me.at].name}の物件`), me.half && h('p', { className: 'note' }, '半額クーポン使用中：いちばん高い1件が半額になります'), goods, total, h('div', { className: 'btns foot' }, btn('買わない', () => send({ t: 'end' })), buy));
+  put(h('h2', {}, `${BOARD[me.at].name}の物件`), me.sale > 0 && h('p', { className: 'note' }, `クーポン使用中：いちばん高い1件が${me.sale === 90 ? '9割引' : '半額'}になります`), goods, total, h('div', { className: 'btns foot' }, btn('買わない', () => send({ t: 'end' })), buy));
   sum();
 }
 
@@ -418,7 +458,7 @@ function movePanel(put, s, p) {
     const met = ends.get(here).met;
     board.setMarks({ path });
     return put(h('h2', {}, `${BOARD[here].name}に止まりますか？`), h('p', {}, kindDot(BOARD[here].kind), here === s.goal ? '目的地に到着！' : `${KIND[BOARD[here].kind]}の駅。${EFFECT[BOARD[here].kind]}`),
-      met >= 0 && h('p', { className: 'note' }, `途中で${nameOf(met)}とすれ違い、スカンピンを押し付けられます。`),
+      met >= 0 && h('p', { className: 'note' }, `途中で${nameOf(met)}とすれ違い、${FORMS[s.pest.form].name}を押し付けられます。`),
       h('div', { className: 'btns foot' }, back, btn('ここに止まる', stop, 'main')));
   }
   board.setMarks({ stops: [...ends.keys()], path, ways });
@@ -476,15 +516,28 @@ function onStation(id) {
 function playerSheet(i) {
   const { s } = game, p = s.players[i], deeds = deedsOf(s, i), places = [...new Set(deeds.map((d) => d.at))];
   const mine = mySeats().includes(i);
-  sheet(h('h2', {}, p.name), h('p', {}, `所持金 ${yen(p.cash)}／総資産 ${yen(assetsOf(s, i))}`, h('br'), `次の決算の収益 ${yen(incomeOf(s, i))}`, h('br'), `いる駅 ${BOARD[p.at].name}（目的地まで${goalDistance(s, i)}マス）`),
+  sheet(h('h2', {}, p.name), s.pest?.on === i && h('p', { className: 'haunt' }, pestPic(s.pest.form), h('span', {}, h('b', {}, `${FORMS[s.pest.form].name}が付いています`), s.pest.form === 'normal' ? '' : `もとに戻るまで、あと${s.pest.left}回`)), h('p', {}, `所持金 ${yen(p.cash)}／総資産 ${yen(assetsOf(s, i))}`, h('br'), `次の決算の収益 ${yen(incomeOf(s, i))}`, h('br'), `いる駅 ${BOARD[p.at].name}（目的地まで${goalDistance(s, i)}マス）`),
     h('h3', {}, `カード ${p.cards.length}枚`), mine ? h('p', {}, p.cards.map((c) => CARDS[c].name).join('、') || 'なし') : h('p', { className: 'note' }, '中身は本人だけが見られます'),
+    STATUS(p).length > 0 && [h('h3', {}, 'いまの状態'), h('p', {}, STATUS(p).join('／'))],
     h('h3', {}, `物件 ${deeds.length}件`), deeds.length ? h('ul', {}, places.map((at) => h('li', {}, h('b', {}, BOARD[at].name + (isMonopoly(s, at) ? '（独占）' : '')), `：${deeds.filter((d) => d.at === at).map((d) => d.title).join('、')}`))) : h('p', {}, 'なし'),
     h('div', { className: 'btns' }, btn('いる駅を見る', () => { closeSheet(); board.focus(p.at); }), btn('閉じる', closeSheet)));
 }
 function useSheet(c) {
-  const { s } = game, card = CARDS[c], go = (to) => { closeSheet(); send({ t: 'card', c, ...(to == null ? {} : { to }) }); };
-  const choice = card.needs === 'number' ? [1, 2, 3, 4, 5, 6].map((n) => btn(String(n), () => go(n))) : card.needs === 'player' ? s.players.map((p, i) => i !== s.turn && btn(p.name, () => go(i))) : null;
-  sheet(h('h2', {}, card.name), h('p', {}, card.text), choice ? [h('h3', {}, card.needs === 'number' ? '進む数を選ぶ' : '相手を選ぶ'), h('div', { className: 'btns' }, choice)] : btn('このカードを使う', () => go(), 'main'), btn('やめる', closeSheet));
+  const { s } = game, p = s.turn, me = s.players[p], card = CARDS[c], why = whyNot(s, p, c), go = (to) => { closeSheet(); send({ t: 'card', c, ...(to == null ? {} : { to }) }); };
+  const pickOne = (title, list) => [h('h3', {}, title), h('div', { className: 'ends' }, list)], row = (to, name, info, off) => h('button', { type: 'button', disabled: !!off, on: { click: () => go(to) } }, name, h('small', {}, info));
+  const choice = !why && {
+    number: () => [h('h3', {}, '進む数を選ぶ'), h('div', { className: 'btns six' }, [1, 2, 3, 4, 5, 6].map((n) => btn(String(n), () => go(n))))],
+    player: () => pickOne('相手を選ぶ', s.players.map((q, i) => i !== p && row(i, h('b', { style: { color: q.color } }, q.name), `${BOARD[q.at].name}・目的地まで${goalDistance(s, i)}マス・カード${q.cards.length}枚・${yen(q.cash)}`, !targetable(s, p, c, i)))),
+    city: () => pickOne('行き先を選ぶ', offers(s).map((id) => row(id, h('b', {}, BOARD[id].name), `目的地まで${distancesFrom(s.goal)[id]}マス・空き物件${deedsAt[id].filter((d) => s.owner[d] < 0).length}件`))),
+    deed: () => pickOne('買い取る物件を選ぶ', grabbable(s, p).map((id) => row(id, h('b', {}, DEEDS[id].title), `${nameOf(s.owner[id])}の物件・${yen(grabCost(id))}・収益率${DEEDS[id].rate}%`, grabCost(id) > me.cash))),
+    own: () => pickOne('ふやすカードを選ぶ', [...new Set(me.cards)].filter((x) => x !== 'dup' && x !== 'bill').map((x) => cardButton(x, 1, '', () => go(x)))),
+  }[card.needs]?.();
+  const lose = c !== 'bill' && s.step === 'act' && btn('捨てる', (e) => { if (e.currentTarget.dataset.sure) { closeSheet(); send({ t: 'drop', c }); } else { e.currentTarget.dataset.sure = 1; e.currentTarget.textContent = '本当に捨てる'; } });
+  sheet(cardFace(c), why ? h('p', { className: 'note' }, why) : choice || btn('このカードを使う', () => go(), 'main'), h('div', { className: 'btns' }, lose, btn('とじる', closeSheet)));
+}
+function showCards() {
+  sheet(h('h2', {}, 'カード図鑑'), h('p', { className: 'note' }, `全${Object.keys(CARDS).length}種類。カード駅でもらうか、カード売り場で買えます。`),
+    Object.entries(KINDS).map(([k, name]) => [h('h3', {}, name), Object.keys(CARDS).filter((c) => CARDS[c].kind === k).map((c) => h('div', { className: 'book' }, cardFace(c), h('small', {}, CARDS[c].price ? `売り場での値段 ${yen(CARDS[c].price)}` : '売り場には並びません')))]).flat(2), btn('とじる', closeSheet, 'main'));
 }
 
 function rankList(order, values, extra) {
@@ -512,14 +565,16 @@ function showHelp() {
       '目的地に一番乗りすると到着金がもらえ、次の目的地が決まります。', '物件の駅（駅舎のある白いマス）に止まると物件を買えます。毎年3月の決算で収益が入り、1駅の物件を全部持つと収益が2倍になります。',
       '最後の決算で、所持金と物件の合計がいちばん多い人の勝ちです。'].map((t) => h('li', {}, t))),
     h('h3', {}, '駅の種類'), h('ul', {}, [['plus', 'お金がもらえる。夏は2倍、冬は半分'], ['minus', 'お金を失う。夏は半分、冬は2倍'], ['card', 'カードを1枚もらえる'], ['shop', 'カードを売り買いできる'], ['city', '物件を買える。目的地にもなる']].map(([k, t]) => h('li', {}, kindDot(k), h('b', {}, KIND[k]), `：${t}`))),
-    h('h3', {}, 'スカンピン'), h('p', {}, 'だれかが目的地に着くと、いちばん遠い人に付いて毎月悪さをします。ほかの人とすれ違えば押し付けられます。長く居座ると大スカンピンに変身するので、早めに手放しましょう。'),
+    h('h3', {}, 'カード'), h('p', {}, `はじめに3枚配られ、手札は${RULES.handMax}枚まで。1回の番に1枚使えます。「進む」カードはサイコロの代わりに、それ以外は使ったあとにサイコロを振れます。毎月のように使って、目的地へ急ぐのが勝つコツです。`), btn('カード図鑑を見る', showCards),
+    h('h3', {}, '貧乏神'), h('p', { className: 'haunt' }, pestPic('normal'), h('span', {}, 'だれかが目的地に着くと、いちばん遠い人に付き、番の終わりに悪さを1つします。追いつくか追い越した相手に移せます。居座ると、別の姿に変身します。')),
+    h('ul', { className: 'forms' }, [['chibi', 'おこづかいを少しねだるだけ。カードを拾ってくることもある'], ['big', '億単位のお金、物件、手札をまとめて失う。請求書を押し付けることも'], ['storm', `${RULES.stormReach}マス以内の物件を、だれの物でも3件まで吹き飛ばす。首位の物件の近くへ運ぶと逆転のチャンス`]].map(([f, t]) => h('li', { className: 'haunt' }, pestPic(f), h('span', {}, h('b', {}, FORMS[f].name), t)))),
     btn('閉じる', closeSheet, 'main'));
 }
 $('menu').addEventListener('click', () => {
   const url = room && `${location.origin}${location.pathname}?room=${room.code}`;
   const free = !game.local && !mySeats().length ? game.start.players.map((p, i) => !p.cpu && btn(`${p.name}の席で続ける`, () => { closeSheet(); room.takeSeat(i).catch((e) => fail(why(e))); })).filter(Boolean) : [];
   sheet(h('h2', {}, 'メニュー'), room && h('p', {}, '部屋番号 ', h('b', { className: 'num' }, room.code)), free.length > 0 && [h('p', { className: 'note' }, '観戦中です。別の端末から続きを遊ぶときは、自分の席を選んでください。'), h('div', { className: 'btns' }, free)],
-    h('div', { className: 'btns' }, btn(speed < 1 ? '演出：速い' : '演出：ふつう', (e) => { speed = speed < 1 ? 1 : 0.4; store.set('fast', speed < 1); e.currentTarget.textContent = speed < 1 ? '演出：速い' : '演出：ふつう'; }), btn('遊び方', showHelp), btn(flatView() ? '盤面：平面（かるい）' : '盤面：立体', () => { closeSheet(); switchView(); }),
+    h('div', { className: 'btns' }, btn(speed < 1 ? '演出：速い' : '演出：ふつう', (e) => { speed = speed < 1 ? 1 : 0.4; store.set('fast', speed < 1); e.currentTarget.textContent = speed < 1 ? '演出：速い' : '演出：ふつう'; }), btn('遊び方', showHelp), btn('カード図鑑', showCards), btn(flatView() ? '盤面：平面（かるい）' : '盤面：立体', () => { closeSheet(); switchView(); }),
       url && btn('招待リンクをコピー', async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(url); b.textContent = 'コピーしました'; } catch { b.textContent = url; } }), btn('ホームへ', goHome)),
     h('p', { className: 'note' }, game.local ? '途中の対戦はこの端末に保存され、ホームから続きを遊べます。' : 'ホームへ戻っても、同じリンクを開けば続きから遊べます。'),
     h('h3', {}, 'これまでの出来事'), h('div', { className: 'log' }, game.feed.map((t) => h('div', {}, t))), btn('閉じる', closeSheet));
