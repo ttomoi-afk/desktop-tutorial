@@ -103,18 +103,21 @@ h1 { font-size: clamp(40px, 12vw, 60px); -webkit-text-stroke: 9px var(--back); p
 #stages button[aria-pressed=true] { background: var(--ink); color: #fff; }
 /* 残りのマス数の立て札 */
 #left { position: absolute; right: 10px; top: 10px; background: #fff; border-radius: 12px; padding: 2px 14px 4px; font-weight: 800; font-size: 16px; box-shadow: 0 1px 6px rgb(38 43 49 / .22); pointer-events: none; }
-#left b { font-size: 32px; margin: 0 5px; }
+#left b { font-size: 32px; margin: 0 5px; } #left small { display: block; font-size: 12px; font-weight: 500; line-height: 1.2; text-align: right; color: var(--soft); }
 
 #banner { position: absolute; left: 12px; right: 12px; bottom: calc(var(--pad, 0px) + 16px); margin: 0 auto; width: fit-content; max-width: calc(100% - 24px); background: var(--ink); color: #fff; border-radius: 14px; padding: 10px 16px; font-weight: 800; text-align: center; opacity: 0; transition: opacity .15s; pointer-events: none; }
 #banner.on { opacity: 1; }
 #banner:has(svg) { display: flex; align-items: center; gap: 12px; text-align: left; } #banner .pest { flex: none; width: 74px; height: 74px; margin: -6px 0; } #banner .pest.big { width: 104px; height: 104px; } #banner .pest.chibi { width: 52px; height: 52px; }
 #banner.big { background: var(--yellow); color: var(--ink); font-size: 19px; }
-#dice { position: absolute; left: 0; right: 0; top: calc((100% - var(--pad, 0px)) / 2 - 70px); display: flex; justify-content: center; gap: 46px; opacity: 0; pointer-events: none; perspective: 620px; }
+#dice { position: absolute; left: 0; right: 0; top: calc((100% - var(--pad, 0px)) / 2 - 70px); display: grid; justify-items: center; gap: 30px; opacity: 0; pointer-events: none; }
 #dice.on { opacity: 1; }
+.throws { display: flex; gap: clamp(18px, 7vw, 40px); perspective: 620px; }
+#dice p { margin: 0; padding: 6px 18px; border-radius: 14px; background: #fff; box-shadow: 0 2px 12px rgb(38 43 49 / .22); font-size: 16px; font-weight: 800; animation: pop .16s var(--late) both; } #dice p b { font-size: 30px; line-height: 1.1; margin: 0 3px; }
+@keyframes pop { from { opacity: 0; transform: translateY(6px); } }
 .throw { position: relative; width: 74px; height: 74px; transform-style: preserve-3d; }
 .throw::after { content: ""; position: absolute; left: -16px; right: -16px; bottom: -34px; height: 34px; border-radius: 50%; background: radial-gradient(closest-side, rgb(20 10 5 / .5), transparent); }
 .die { position: absolute; inset: 0; transform-style: preserve-3d; z-index: 1; }
-.face { position: absolute; inset: 0; border-radius: 13px; background: linear-gradient(145deg, #fff, #ece6df); box-shadow: inset 0 0 0 2px #cfc5bb, inset 0 0 12px rgb(120 90 60 / .25); display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); padding: 9px; backface-visibility: hidden; }
+.face { position: absolute; inset: 0; border-radius: 13px; background: linear-gradient(145deg, #fff, #ece6df); box-shadow: inset 0 0 0 2px #cfc5bb, inset 0 0 12px rgb(120 90 60 / .25); display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); padding: 9px; }
 .die::before, .die::after { content: ""; position: absolute; inset: 2px; border-radius: 11px; background: #e4dcd3; }   /* 角のすき間をふさぐ芯 */
 .die::after { transform: rotateY(90deg); }
 .f1 { transform: translateZ(37px); } .f2 { transform: rotateY(90deg) translateZ(37px); } .f3 { transform: rotateX(90deg) translateZ(37px); } .f4 { transform: rotateX(-90deg) translateZ(37px); } .f5 { transform: rotateY(-90deg) translateZ(37px); } .f6 { transform: rotateY(180deg) translateZ(37px); }
