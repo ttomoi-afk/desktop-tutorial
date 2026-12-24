@@ -1,24 +1,28 @@
 // models.js — 盤面に置く立体（すべてこのゲームのために組んだオリジナル）と、季節ごとの色。
 import { Mold, colorIndex, rounded } from './mold.js';
 import { LINES } from './map.js';
+import { MARK, MINUS, PLUS, lineColor, quiet } from './look.js';
 
 const BASE = {
-  foam: '#f4fbff', deep: '#2b86bd', town: '#d3e0bd', townB: '#c9d8b1', lot: '#e9e4d4', sand: '#ecdcae', cliff: '#b98d5e', cliffB: '#94693f', trunk: '#8a6242', rock: '#a69a88', wood: '#a8693a', woodD: '#6d4327', soil: '#a87f54',
-  mint: '#cfeadd', mintD: '#7fbfa4', peach: '#ffd9bf', peachD: '#e79a72', lemon: '#fff0b8', lemonD: '#e2b94c', sky: '#d3e8f8', skyD: '#7fb0d8', tileIn: '#f1e3c6', roofW: '#f2efe8',
+  foam: '#f4fbff', deep: '#2b86bd', town: '#d3e0bd', lot: '#e9e4d4', cliff: '#b98d5e', cliffB: '#94693f', trunk: '#8a6242', rock: '#a69a88', wood: '#a8693a', woodD: '#6d4327', soil: '#a87f54',
+  mint: '#cfeadd', mintD: '#7fbfa4', peach: '#ffd9bf', peachD: '#e79a72', lemon: '#fff0b8', lemonD: '#e2b94c', sky: '#d3e8f8', skyD: '#7fb0d8', roofW: '#f2efe8',
   cream: '#fbeed3', white: '#ffffff', wall: '#f3e2c4', wallB: '#e7eef2', stone: '#bdb6a8', stoneD: '#968f82', concrete: '#c4c6c4', concreteD: '#9ea3a4', asphalt: '#7c868c',
   win: '#7fc4e6', winD: '#3f7ea6', winY: '#ffe08a', glass: '#7cc3e4', glassD: '#4f9cc6', tan: '#e2bf9b', tanD: '#b98f69', ink: '#3a302b', steel: '#8d99a5', steelD: '#66727e',
-  red: '#e5383b', redD: '#a81f25', blue: '#2f7fe0', blueD: '#1c579f', yellow: '#ffc928', yellowD: '#c98d06', purple: '#8d53c9', purpleD: '#5f3394', orange: '#f08a24', green: '#4fae4a', gold: '#f2c230', pink: '#ff9ec2',
-  tile: '#fffaf0', tileD: '#c9bda8', ballast: '#cfc7ba', ballastD: '#a89f91', tie: '#6e5340', rail: '#e9eef2', railD: '#7f8a93', onion: '#e3a24a', nasu: '#6a479f', grape: '#7d4bb0', mikan: '#ff971c', brown: '#7a3b1c', batter: '#dd9040', teal: '#3f8d80', hull: '#1f6fb0', skin: '#f2e3c6',
+  red: '#e5383b', redD: '#a81f25', blue: '#2f7fe0', blueD: '#1c579f', yellow: '#ffc928', orange: '#f08a24', green: '#4fae4a', gold: '#f2c230', pink: '#ff9ec2',
+  onion: '#e3a24a', nasu: '#6a479f', grape: '#7d4bb0', mikan: '#ff971c', brown: '#7a3b1c', batter: '#dd9040', teal: '#3f8d80', hull: '#1f6fb0', skin: '#f2e3c6',
 };
 // 季節で変わる色
 const SEASON = {
-  spring: { grassA: '#a9dc72', grassB: '#9cd265', hillA: '#8fcd5d', hillB: '#74b84f', hillC: '#5fa246', peak: '#a7a07c', leaf: '#6cc24a', leafB: '#8bd65f', bloom: '#ffa9c8', bloomB: '#ffd0e0', pine: '#3f8f4d', pineB: '#56a55c', field: '#a4d565', crop: '#5da13c', rice: '#8fd3cd', riceB: '#6fbf6a', roofR: '#e0634a', roofB: '#4b86c2', roofN: '#8a7362', cap: '#8bd65f', capP: '#56a55c', flower: '#ffd02e' },
-  summer: { grassA: '#7fca5c', grassB: '#73bf52', hillA: '#5fb24c', hillB: '#4a9d43', hillC: '#3a873b', peak: '#8f9770', leaf: '#3da047', leafB: '#5cb953', bloom: '#4bab4d', bloomB: '#6fc763', pine: '#2b7a45', pineB: '#3d9152', field: '#7cc34a', crop: '#3f8d33', rice: '#5cb850', riceB: '#46a043', roofR: '#e0634a', roofB: '#4b86c2', roofN: '#8a7362', cap: '#5cb953', capP: '#3d9152', flower: '#ff8f2e' },
-  autumn: { grassA: '#d8cd76', grassB: '#cdc06a', hillA: '#dba548', hillB: '#cf7f38', hillC: '#b9602f', peak: '#a08c68', leaf: '#b0b443', leafB: '#cfc552', bloom: '#e2552a', bloomB: '#f5903a', pine: '#5f8a48', pineB: '#749c52', field: '#d9b456', crop: '#a5803a', rice: '#f0c63f', riceB: '#d9a92c', roofR: '#d95c44', roofB: '#4b86c2', roofN: '#8a7362', cap: '#cfc552', capP: '#749c52', flower: '#e8505b' },
-  winter: { grassA: '#e9f1ee', grassB: '#dfe9e6', hillA: '#cfdfda', hillB: '#b3ccc4', hillC: '#dfeaf0', peak: '#ffffff', leaf: '#6f9d86', leafB: '#8db59f', bloom: '#c5d0cd', bloomB: '#f6fafc', pine: '#4a8068', pineB: '#5f957b', field: '#dcdcc8', crop: '#b9b493', rice: '#d9dccb', riceB: '#c2c4a8', roofR: '#f3d9d4', roofB: '#d5e2ee', roofN: '#e4dfda', cap: '#ffffff', capP: '#ffffff', flower: '#ffffff', town: '#edf1ef', townB: '#e3e9e7', lot: '#f4f6f6' },
+  spring: { grassA: '#a9dc72', hillA: '#8fcd5d', hillB: '#74b84f', hillC: '#5fa246', peak: '#a7a07c', leaf: '#6cc24a', leafB: '#8bd65f', bloom: '#ffa9c8', bloomB: '#ffd0e0', pine: '#3f8f4d', pineB: '#56a55c', field: '#a4d565', crop: '#5da13c', rice: '#8fd3cd', riceB: '#6fbf6a', roofR: '#e0634a', roofB: '#4b86c2', roofN: '#8a7362', cap: '#8bd65f', capP: '#56a55c', },
+  summer: { grassA: '#7fca5c', hillA: '#5fb24c', hillB: '#4a9d43', hillC: '#3a873b', peak: '#8f9770', leaf: '#3da047', leafB: '#5cb953', bloom: '#4bab4d', bloomB: '#6fc763', pine: '#2b7a45', pineB: '#3d9152', field: '#7cc34a', crop: '#3f8d33', rice: '#5cb850', riceB: '#46a043', roofR: '#e0634a', roofB: '#4b86c2', roofN: '#8a7362', cap: '#5cb953', capP: '#3d9152', },
+  autumn: { grassA: '#d8cd76', hillA: '#dba548', hillB: '#cf7f38', hillC: '#b9602f', peak: '#a08c68', leaf: '#b0b443', leafB: '#cfc552', bloom: '#e2552a', bloomB: '#f5903a', pine: '#5f8a48', pineB: '#749c52', field: '#d9b456', crop: '#a5803a', rice: '#f0c63f', riceB: '#d9a92c', roofR: '#d95c44', roofB: '#4b86c2', roofN: '#8a7362', cap: '#cfc552', capP: '#749c52', },
+  winter: { grassA: '#e9f1ee', hillA: '#cfdfda', hillB: '#b3ccc4', hillC: '#dfeaf0', peak: '#ffffff', leaf: '#6f9d86', leafB: '#8db59f', bloom: '#c5d0cd', bloomB: '#f6fafc', pine: '#4a8068', pineB: '#5f957b', field: '#dcdcc8', crop: '#b9b493', rice: '#d9dccb', riceB: '#c2c4a8', roofR: '#f3d9d4', roofB: '#d5e2ee', roofN: '#e4dfda', cap: '#ffffff', capP: '#ffffff', town: '#edf1ef', lot: '#f4f6f6' },
 };
-export const palette = (season) => ({ ...BASE, ...SEASON[season] });
-for (const name of [...Object.keys(palette('spring')), 'body', 'pest', ...LINES.map((l) => l[1])]) colorIndex(name);   // 色の番号は、立体を組み立てる前にすべて決めておく
+// 色を抑えずにそのまま使う色。駅の台と印、進む向きの矢印
+const SIGNAL = { deck: '#ffffff', deckD: '#8b949d', floor: '#eceff1', markPlus: PLUS, markMinus: MINUS, mark: MARK, go: '#ffc91f', goD: '#b98700', bed: '#ffffff', bedD: '#c9d0d6' };
+// 盤面は色を抑え、駒と貧乏神（vivid）だけはもとの色で見せる
+export const palette = (season, vivid) => { const all = { ...BASE, ...SEASON[season] }; return { ...(vivid ? all : Object.fromEntries(Object.entries(all).map(([k, v]) => [k, quiet(v)]))), ...SIGNAL }; };
+for (const name of [...Object.keys(palette('spring')), 'body', 'pest', ...LINES.map((l) => lineColor(l[1]))]) colorIndex(name);   // 色の番号は、立体を組み立てる前にすべて決めておく
 
 const mold = (draw) => { const m = new Mold(120); draw(m); return m; };
 const each = (n, f) => { for (let i = 0; i < n; i++) f(i); };
@@ -85,17 +89,17 @@ export const WHEEL_BASE = mold((m) => { m.box(1.3, 0.09, 0.62, 0, 0, 0, 'stone')
 export const WHEEL = mold((m) => { for (const z of [-0.08, 0.08]) { m.push({ z }, (q) => { q.tube(ring(0.76, 24), 0.032, 'red', { seg: 5, closed: true }); q.tube(ring(0.52, 20), 0.016, 'white', { seg: 4, closed: true }); around(8, (c, s) => q.tube([[0, 0, 0], [0.76 * c, 0.76 * s, 0]], 0.014, 'white', { seg: 4 })); }); } around(8, (c, s, i) => m.ball(0.095, 0.76 * c, 0.76 * s, 0, ['yellow', 'blue', 'white', 'green'][i % 4], { seg: 8, rings: 5 })); });
 
 // ── 駅のマス。w, h は中心から左右・奥行きに何マス広がるか
-const DECK = { plus: ['blue', 'blueD'], minus: ['red', 'redD'], card: ['yellow', 'yellowD'], shop: ['purple', 'purpleD'], city: ['tile', 'tileD'] };
+// 台はどれも白。種類は上に載せた印の形で見分け、色はお金が増える駅（青）と減る駅（赤）にだけ付ける
 export const DECK_Y = 0.17;
 export function deck(kind, w, h) {
   return mold((m) => {
-    const [top, side] = DECK[kind], W = w * 2 + 0.94, D = h * 2 + 0.94;
-    m.prism(rounded(W, D, 0.16), 0, 0.09, side); m.prism(rounded(W - 0.02, D - 0.02, 0.16), 0.08, DECK_Y, top, { bevel: 0.035 });
-    if (kind === 'city') { const a = W - 0.2, b = D - 0.2, y = DECK_Y - 0.006; m.box(a, 0.012, b, 0, y, 0, 'yellow'); m.box(a - 0.07, 0.016, b - 0.07, 0, y, 0, 'tileIn'); if (w) for (const x of [-1, 1]) for (let i = 0; i <= h; i++) m.push({ x: x * (W / 2 - 0.42), y: DECK_Y, z: h ? -0.78 + i * 1.1 : -0.2 }, (q) => { for (const u of [-0.2, 0.2]) q.box(0.04, 0.3, 0.04, u, 0, 0, 'steelD'); q.box(0.62, 0.035, 0.34, 0, 0.3, 0, 'white', { top: 'mintD' }); q.box(0.3, 0.07, 0.09, 0, 0.02, 0.05, 'wood'); }); }
-    if (kind === 'plus' || kind === 'minus') m.box(0.54, 0.06, 0.17, 0, DECK_Y - 0.005, 0, 'white', { taper: 0.94, taperZ: 0.8 });
-    if (kind === 'plus') m.box(0.17, 0.0595, 0.54, 0, DECK_Y - 0.005, 0, 'white', { taper: 0.8, taperZ: 0.94 });
-    if (kind === 'card') m.push({ y: DECK_Y, rx: -Math.PI / 2 }, (q) => q.slab(Array.from({ length: 10 }, (_, i) => { const r = i % 2 ? 0.15 : 0.34, t = Math.PI / 2 + i * Math.PI / 5; return [r * Math.cos(t), r * Math.sin(t)]; }), 0, 0.06, 'white'));
-    if (kind === 'shop') m.push({ y: DECK_Y, z: -0.24 }, (q) => { q.box(0.62, 0.17, 0.22, 0, 0, 0, 'cream'); each(3, (i) => q.box(0.11, 0.08, 0.02, -0.18 + i * 0.18, 0.05, 0.115, ['red', 'yellow', 'blue'][i])); for (const x of [-0.29, 0.29]) q.box(0.03, 0.34, 0.03, x, 0, 0.1, 'white'); each(6, (i) => q.push({ x: -0.29 + i * 0.116, y: 0.4, z: 0 }, (e) => e.quad([-0.058, -0.1, 0.2], [0.058, -0.1, 0.2], [0.058, 0.04, -0.14], [-0.058, 0.04, -0.14], i % 2 ? 'white' : 'purple'))); });
+    const W = w * 2 + 0.94, D = h * 2 + 0.94;
+    m.prism(rounded(W, D, 0.16), 0, 0.09, 'deckD'); m.prism(rounded(W - 0.02, D - 0.02, 0.16), 0.08, DECK_Y, 'deck', { bevel: 0.035 });
+    if (kind === 'city') m.box(W - 0.24, 0.012, D - 0.24, 0, DECK_Y - 0.006, 0, 'floor');
+    if (kind === 'plus' || kind === 'minus') m.box(0.6, 0.06, 0.2, 0, DECK_Y - 0.005, 0, kind === 'plus' ? 'markPlus' : 'markMinus');
+    if (kind === 'plus') m.box(0.2, 0.0595, 0.6, 0, DECK_Y - 0.005, 0, 'markPlus');
+    if (kind === 'card') m.push({ y: DECK_Y, rx: -Math.PI / 2 }, (q) => q.slab(Array.from({ length: 10 }, (_, i) => { const r = i % 2 ? 0.15 : 0.35, t = Math.PI / 2 + i * Math.PI / 5; return [r * Math.cos(t), r * Math.sin(t)]; }), 0, 0.05, 'mark'));
+    if (kind === 'shop') m.push({ y: DECK_Y, z: -0.2 }, (q) => { q.box(0.6, 0.2, 0.24, 0, 0, 0, 'deck'); q.box(0.16, 0.15, 0.02, 0, 0, 0.125, 'mark'); q.push({ y: 0.36 }, (e) => { e.quad([-0.37, -0.13, 0.24], [0.37, -0.13, 0.24], [0.33, 0.03, -0.14], [-0.33, 0.03, -0.14], 'mark'); for (const x of [-0.18, 0.18]) e.quad([x - 0.035, -0.12, 0.242], [x + 0.035, -0.12, 0.242], [x + 0.03, 0.04, -0.138], [x - 0.03, 0.04, -0.138], 'deck'); }); for (const x of [-0.31, 0.31]) q.box(0.03, 0.26, 0.03, x, 0, 0.2, 'mark'); });
   });
 }
 // 物件の駅の駅舎。屋根は持ち主の色に変わるので別の型にする
@@ -125,4 +129,4 @@ export const PEST_BODY = mold((m) => {
   m.push({ x: 0.335, y: 0.34, z: 0.15, rz: -0.2 }, (q) => { q.box(0.022, 0.2, 0.02, 0, 0, 0, 'woodD'); q.slab([[0, 0.15], [0.1, 0.17], [0.15, 0.27], [0.07, 0.29], [0.14, 0.34], [0.07, 0.41], [-0.03, 0.42], [-0.13, 0.34], [-0.13, 0.23], [-0.07, 0.16]], -0.008, 0.012, 'lemon', { side: 'tanD' }); });
 });
 export const FLAG_POLE = mold((m) => { m.cyl(0.035, 1.9, 0, 0, 0, 'white', { seg: 7 }); m.ball(0.075, 0, 1.94, 0, 'gold', { seg: 9, rings: 6 }); m.cyl(0.13, 0.05, 0, 0, 0, 'ink', { seg: 10 }); });
-export const ARROW = mold((m) => { const shape = [[-0.32, -0.13], [0.02, -0.13], [0.02, -0.3], [0.38, 0], [0.02, 0.3], [0.02, 0.13], [-0.32, 0.13]]; m.push({ rx: -Math.PI / 2 }, (q) => { q.slab(shape, 0, 0.1, 'yellow', { side: 'yellowD' }); }); });
+export const ARROW = mold((m) => { const shape = [[-0.32, -0.13], [0.02, -0.13], [0.02, -0.3], [0.38, 0], [0.02, 0.3], [0.02, 0.13], [-0.32, 0.13]]; m.push({ rx: -Math.PI / 2 }, (q) => { q.slab(shape, 0, 0.1, 'go', { side: 'goD' }); }); });

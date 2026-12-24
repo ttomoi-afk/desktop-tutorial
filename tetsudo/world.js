@@ -2,6 +2,7 @@
 import { BOARD, LINES, TRACKS } from './map.js';
 import { OBJECTS } from './land.js';
 import { Mold } from './mold.js';
+import { lineColor } from './look.js';
 import { DECK_Y, MODELS, STATION, WHEEL_BASE, deck } from './models.js';
 import { COLS, ROWS, WIDE, at, crossings, hash, wet } from './layout.js';
 
@@ -40,11 +41,7 @@ const inside = (x, y) => x >= X0 && y >= Y0 && x <= X1 && y <= Y1;
 const SIDE = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 const KNEE = [[-0.5, -0.5, 1, 0, 0, 1], [0.5, -0.5, 0, 1, -1, 0], [0.5, 0.5, -1, 0, 0, -1], [-0.5, 0.5, 0, -1, 1, 0]];   // 角の位置と、次の辺・前の辺の向き
 const bend = (x, y, c, r) => { const [kx, ky, nx, ny, bx, by] = KNEE[c], out = []; for (let i = 0; i <= 3; i++) { const t = i / 3, a = t * Math.PI / 2, p = (1 - Math.sin(a)) * 0.45 + (1 - t) * 0.55, q = (1 - Math.cos(a)) * 0.45 + t * 0.55; out.push([x + kx + (bx * p + nx * q) * r, y + ky + (by * p + ny * q) * r]); } return out; };
-const tone = (x, y) => {
-  const odd = ((x >> 1) + (y >> 1)) & 1; if (at(x, y) === ',') return odd ? 'town' : 'townB';
-  for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) if (at(x + u, y + v) === '~') return 'sand';
-  return odd ? 'grassA' : 'grassB';
-};
+const tone = (x, y) => (at(x, y) === ',' ? 'town' : 'grassA');
 function shore(m, [ax, az], [bx, bz], town) {
   const wall = town ? 'concrete' : 'cliff', dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz); if (l < 1e-4) return; const nx = dz / l * 0.13, nz = -dx / l * 0.13, y = SEA + 0.012, ex = dx / l * 0.03, ez = dz / l * 0.03;
   m.quad([bx, SEA - 0.5, bz], [ax, SEA - 0.5, az], [ax, -0.07, az], [bx, -0.07, bz], wall); m.quad([bx, -0.07, bz], [ax, -0.07, az], [ax, 0, az], [bx, 0, bz], town ? 'white' : 'cliffB');
@@ -123,31 +120,32 @@ export function courseOf(t) {
 // 駒が通る高さ。駅のマスの上では台の高さになる
 export const rideHeight = (course, d) => { const end = Math.min(d, course.total - d), k = smooth(Math.min(1, Math.max(0, (0.72 - end) / 0.3))); return Math.max(BED + 0.05, course.lift(d) + BED + 0.05) * (1 - k) + DECK_Y * k; };
 
+// 路線図のように、路線の色の帯で描く。複数の路線が通る区間は、色の帯を横に並べる
 function rails(m, t, far) {
-  const c = courseOf(t), colors = [...new Set(t.lines.map((l) => LINES[l][1]))], stops = new Set(c.s);
-  if (colors.length > 1) for (let d = 0.5; d < c.total; d += 0.5) stops.add(d);
+  const c = courseOf(t), list = [...new Set(t.lines.map((l) => lineColor(LINES[l][1])))], stops = new Set(c.s);
+  const [p0, p1] = [t.way[0], t.way.at(-1)], colors = p1[0] - p0[0] + p1[1] - p0[1] < 0 ? list.reverse() : list;    // 隣の区間と、色の並びをそろえる
   if (!far) for (let d = 1; d < c.total; d += 1) stops.add(d - 0.5);
   for (const q of c.lifts) for (let e = -(q.ramp + 0.55); e <= q.ramp + 0.56; e += 0.22) if (q.d + e > 0 && q.d + e < c.total) stops.add(q.d + e);
   const under = far ? 0 : 0.42; stops.add(under); stops.add(c.total - under);              // 駅の台の下に隠れる分は作らない
   const cuts = [...stops].filter((d) => d >= under && d <= c.total - under).sort((a, b) => a - b).filter((d, i, l) => !i || d - l[i - 1] > 0.004);
   const spot = (d) => { const a = c.point(Math.max(0, d - 0.03)), b = c.point(Math.min(c.total, d + 0.03)), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, p = c.point(d); return { d, x: p[0], z: p[1], y: c.lift(d), nx: -(b[1] - a[1]) / l, nz: (b[0] - a[0]) / l }; };
   const P = (s, o, h) => [s.x + s.nx * o, s.y + h, s.z + s.nz * o], at0 = (s, o, y) => [s.x + s.nx * o, y, s.z + s.nz * o];
+  const half = far ? 0.3 : 0.18, top = far ? 0.16 : BED + 0.035, lane = half * 2 / colors.length;
   let a = spot(cuts[0]);
   for (let i = 1; i < cuts.length; i++) {
-    const b = spot(cuts[i]), mid = (a.d + b.d) / 2, color = colors[Math.floor(mid / 0.5) % colors.length], flatTop = (o1, o2, h, k) => m.quad(P(a, o1, h), P(a, o2, h), P(b, o2, h), P(b, o1, h), k);
-    if (far) { flatTop(-0.34, 0.34, 0.16, color); for (const q of [-1, 1]) { const e = q * 0.34; if (q > 0) m.quad(P(b, e, 0.16), P(a, e, 0.16), at0(a, e, 0), at0(b, e, 0), color); else m.quad(P(a, e, 0.16), P(b, e, 0.16), at0(b, e, 0), at0(a, e, 0), color); } a = b; continue; }
-    flatTop(-0.27, 0.27, BED, 'ballast');
+    const b = spot(cuts[i]), mid = (a.d + b.d) / 2, flatTop = (o1, o2, h, k) => m.quad(P(a, o1, h), P(a, o2, h), P(b, o2, h), P(b, o1, h), k);
+    const wall = (o, h1, h2, k) => { if (o > 0) m.quad(P(b, o, h2), P(a, o, h2), P(a, o, h1), P(b, o, h1), k); else m.quad(P(a, o, h2), P(b, o, h2), P(b, o, h1), P(a, o, h1), k); };
+    colors.forEach((color, n) => flatTop(-half + lane * n, -half + lane * (n + 1), top, color));
+    if (far) { a = b; continue; }
+    wall(-half, BED, top, colors[0]); wall(half, BED, top, colors.at(-1));
     const M = c.point(mid), water = wet(Math.round(M[0]), Math.round(M[1])), open = c.lifts.some((q) => Math.abs(mid - q.d) < 0.52), up = a.y > 0.01 || b.y > 0.01;
-    for (const q of [-1, 1]) {
-      const wall = (o, h1, h2, k, face = q) => { if (face > 0) m.quad(P(b, o, h2), P(a, o, h2), P(a, o, h1), P(b, o, h1), k); else m.quad(P(a, o, h2), P(b, o, h2), P(b, o, h1), P(a, o, h1), k); };
-      const [i0, i1] = q > 0 ? [0.27, 0.36] : [-0.36, -0.27]; flatTop(i0, i1, 0.13, color); wall(q * 0.36, 0, 0.13, color); wall(q * 0.27, BED, 0.13, color, -q);
-      const [r0, r1] = q > 0 ? [0.125, 0.175] : [-0.175, -0.125]; flatTop(r0, r1, 0.135, 'rail'); wall(r1, BED, 0.135, 'railD', 1); wall(r0, BED, 0.135, 'railD', -1);
-      if (water || open) wall(q * 0.36, -0.13, 0, 'steel'); else if (up) { const o = q * 0.36; if (q > 0) m.quad(P(b, o, 0), P(a, o, 0), at0(a, o, 0), at0(b, o, 0), 'stone'); else m.quad(P(a, o, 0), P(b, o, 0), at0(b, o, 0), at0(a, o, 0), 'stone'); }
+    for (const q of [-1, 1]) {                           // 帯の下に敷く、白い縁
+      const o = q * 0.26; if (q > 0) flatTop(half, 0.26, BED, 'bed'); else flatTop(-0.26, -half, BED, 'bed'); wall(o, 0, BED, 'bedD');
+      if (water || open) wall(o, -0.13, 0, 'bedD'); else if (up) { if (q > 0) m.quad(P(b, o, 0), P(a, o, 0), at0(a, o, 0), at0(b, o, 0), 'stone'); else m.quad(P(a, o, 0), P(b, o, 0), at0(b, o, 0), at0(a, o, 0), 'stone'); }
     }
     a = b;
   }
   if (far) return;
-  for (let d = 0.5; d < c.total - 0.42; d += 0.25) { const s = spot(d), e = { ...s }, w = 0.045, tx = s.nz, tz = -s.nx, q = (o, k) => [e.x + e.nx * o + tx * k, e.y + (c.lift(d + k) - e.y) + BED + 0.013, e.z + e.nz * o + tz * k]; m.quad(q(-0.23, -w), q(0.23, -w), q(0.23, w), q(-0.23, w), 'tie'); }
   for (let d = 0.5; d < c.total; d += 1) { const [x, y] = c.point(d); if (wet(Math.round(x), Math.round(y))) { const s = spot(d); m.push({ x, y: SEA - 0.4, z: y, ry: Math.atan2(-s.nz, s.nx) }, (p) => { p.box(0.56, 0.68, 0.16, 0, 0, 0, 'concrete'); p.box(0.7, 0.09, 0.22, 0, 0.55, 0, 'concreteD'); }); } }
   for (const q of c.lifts) for (const e of [-0.52, 0.52]) { const s = spot(q.d + e); m.push({ x: s.x, z: s.z, ry: Math.atan2(-s.nz, s.nx) }, (p) => p.box(0.74, Math.max(0.05, s.y - 0.02), 0.1, 0, 0, 0, 'concrete')); }
 }

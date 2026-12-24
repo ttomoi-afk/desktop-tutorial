@@ -3,6 +3,7 @@ import { BOARD, DEEDS, LINES, TRACKS, deedsAt, distancesFrom, headingOf } from '
 import { CARDS, FORMS, RULES, VERSION, act, assetsOf, costOf, cpuAction, deedsOf, destinations, goalDistance, grabCost, grabbable, humans, incomeOf, isMonopoly, newGame, nextSteps, offers, pathTo, ranking, seasonOf, targetable, whyNot } from './engine.js';
 import { KINDS } from './cards.js';
 import { FORM_COLOR, PEST, glyph } from './icons.js';
+import { STAGES } from './look.js';
 import { cleanCode, makeCode, openRoom } from './room.js';
 
 const $ = (id) => document.getElementById(id);
@@ -33,7 +34,7 @@ const CPU_NAMES = ['たこ助', 'くし丸', 'こな姫', 'とら吉'];
 const LEVEL = ['', '弱い', '普通', '強い'];
 const KIND = { city: '物件', plus: 'プラス', minus: 'マイナス', card: 'カード', shop: 'カード売り場' };
 const YEARS = { 1: '15分ほど', 3: '45分ほど', 5: '1時間15分ほど', 10: '2時間半ほど' };
-const kindDot = (k) => h('span', { className: `kind ${k}`, style: { '--k': `var(--${k})` } });
+const kindDot = (k) => h('span', { className: `kind ${k}` });
 
 const cid = store.get('cid') || (() => { const v = Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => b.toString(36)).join('').slice(0, 14); store.set('cid', v); return v; })();
 let speed = store.get('fast') ? 0.4 : 1;
@@ -205,8 +206,8 @@ const flatView = () => store.get('flat') || new URLSearchParams(location.search)
 async function makeBoard() {
   board?.dispose?.(); board = null;
   const fresh = () => { const c = $('board').cloneNode(); $('board').replaceWith(c); return c; };
-  if (!flatView()) try { board = (await import('./board.js')).createBoard(fresh(), { onStation }); } catch (e) { console.warn('[rail] 立体表示を使えないため、平面で表示します', e); }
-  board ??= (await import('./board-flat.js')).createBoard(fresh(), { onStation });
+  if (!flatView()) try { board = (await import('./board.js')).createBoard(fresh(), { onStation, onStage }); } catch (e) { console.warn('[rail] 立体表示を使えないため、平面で表示します', e); }
+  board ??= (await import('./board-flat.js')).createBoard(fresh(), { onStation, onStage });
 }
 async function switchView() {
   store.set('flat', !flatView() || null); if (!game || busy || stepping) return location.reload();
@@ -313,7 +314,7 @@ const wait = (ms) => new Promise((r) => { if (document.hidden) r(); else setTime
 async function banner(text, cls, ms, pic) { const b = $('banner'); b.replaceChildren(...[pic, h('span', {}, text)].filter(Boolean)); b.className = `on ${cls}`; await wait(ms); b.className = cls; }
 // 絵は自作の決まった文字列だけ。名前などの入力は混ぜない
 function pestPic(form) { const v = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); v.setAttribute('viewBox', '0 0 100 100'); v.setAttribute('class', `pest ${form}`); v.style.setProperty('--pest', FORM_COLOR[form]); v.innerHTML = PEST; return v; }
-function medal(c) { const e = h('span', { className: `medal k-${CARDS[c].kind}` }); e.innerHTML = glyph(c); return e; }
+function medal(c) { const e = h('span', { className: 'medal' }); e.innerHTML = glyph(c); return e; }
 const PIPS = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
 async function showDice(dice) {
   const box = $('dice'), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -375,11 +376,18 @@ function render() {
   panel();
 }
 const wide = () => matchMedia('(min-width: 900px)').matches;
-const pad = () => { const px = $('tools').offsetHeight + (wide() ? 0 : $('panel').offsetHeight); board.setPad(px); $('map').style.setProperty('--pad', px + 'px'); };
+// 操作の欄をたたんで、盤面を広く見る。選ぶ物が多い場面（買い物など）では、たたまない
+let folded = false;
+function fold() {
+  const can = !wide() && game.s.step !== 'over' && (!myTurn() || ['act', 'move'].includes(game.s.step)), b = $('fold');
+  b.hidden = !can; b.textContent = folded ? '操作を出す' : '盤面を広く'; b.setAttribute('aria-expanded', !folded); $('game').classList.toggle('folded', folded && can);
+}
+$('fold').addEventListener('click', () => { folded = !folded; $('panel').scrollTop = 0; pad(); });
+const pad = () => { fold(); const px = $('tools').offsetHeight + (wide() ? 0 : $('panel').offsetHeight); board.setPad(px); $('map').style.setProperty('--pad', px + 'px'); };
 
 // 手札のカード。押すと説明が出る。why は今使えない理由
-const cardButton = (c, n, why, click) => h('button', { type: 'button', className: `kard k-${CARDS[c].kind}${why ? ' off' : ''}`, on: { click } }, medal(c), h('span', {}, h('b', {}, CARDS[c].name + (n > 1 ? ` ×${n}` : '')), h('small', {}, CARDS[c].passive ? '持つだけで効く' : why || KINDS[CARDS[c].kind])));
-const cardFace = (c) => h('div', { className: `face-up k-${CARDS[c].kind}` }, h('div', {}, medal(c), h('span', {}, h('small', {}, KINDS[CARDS[c].kind]), h('b', {}, CARDS[c].name))), h('p', {}, CARDS[c].text), CARDS[c].tip && h('p', { className: 'tip' }, h('b', {}, 'コツ'), CARDS[c].tip));
+const cardButton = (c, n, why, click) => h('button', { type: 'button', className: `kard${why ? ' off' : ''}`, on: { click } }, medal(c), h('span', {}, h('b', {}, CARDS[c].name + (n > 1 ? ` ×${n}` : '')), (why || CARDS[c].passive) && h('small', {}, CARDS[c].passive ? '持つだけで効く' : why)));
+const cardFace = (c) => h('div', { className: 'face-up' }, h('div', {}, medal(c), h('span', {}, h('small', {}, KINDS[CARDS[c].kind]), h('b', {}, CARDS[c].name))), h('p', {}, CARDS[c].text), CARDS[c].tip && h('p', { className: 'tip' }, h('b', {}, 'コツ'), CARDS[c].tip));
 function panel() {
   const { s } = game, box = $('panel'), p = s.turn, me = s.players[p];
   if (stepping) return;
@@ -400,10 +408,10 @@ function panel() {
     const kinds = Object.keys(CARDS).filter((c) => me.cards.includes(c)), status = STATUS(me), pest = s.pest?.on === p && s.pest;
     board.focus(me.at);
     return put(h('h2', {}, `${who}：${BOARD[me.at].name}`),
-      pest && h('p', { className: 'haunt' }, pestPic(pest.form), h('span', {}, h('b', {}, `${FORMS[pest.form].name}が付いています`), pest.form === 'normal' ? 'だれかに追いつくか追い越すと、押し付けられます' : `もとの貧乏神に戻るまで、あと${pest.left}回`)),
+      pest && h('p', { className: 'haunt' }, pestPic(pest.form), h('span', {}, h('b', {}, `${FORMS[pest.form].name}が付いています`), pest.form === 'normal' ? '追いつくか追い越した相手に移せます' : `もとの貧乏神に戻るまで、あと${pest.left}回`)),
       status.length > 0 && h('p', { className: 'note' }, status.join('／')),
       btn('サイコロを振る', () => send({ t: 'roll' }), 'main'),
-      kinds.length > 0 && h('p', { className: 'note' }, s.used ? 'カードは1回の番に1枚まで。このままサイコロを振ってください。' : `カード ${me.cards.length}/${RULES.handMax}枚（押すと説明が出ます。使えるのは1回の番に1枚）`),
+      kinds.length > 0 && h('p', { className: 'note' }, s.used ? 'カードは1回の番に1枚まで。このままサイコロを振ってください。' : `カード ${me.cards.length}/${RULES.handMax}枚（1回の番に1枚使えます）`),
       kinds.length > 0 && h('div', { className: 'hand' }, kinds.map((c) => cardButton(c, me.cards.filter((x) => x === c).length, whyNot(s, p, c), () => useSheet(c)))));
   }
   if (s.step === 'steal') {
@@ -561,8 +569,8 @@ function result() {
 
 function showHelp() {
   sheet(h('h2', {}, '遊び方'),
-    h('ul', {}, ['サイコロの目の数だけ、矢印か駅を押して1マスずつ進みます。乗り換えは自由で、止まる前なら「1マスもどる」でやり直せます。その場で折り返せるのは終点だけです。', 'パソコンでは矢印キーで進み、Backspace でもどれます。',
-      '目的地に一番乗りすると到着金がもらえ、次の目的地が決まります。', '物件の駅（駅舎のある白いマス）に止まると物件を買えます。毎年3月の決算で収益が入り、1駅の物件を全部持つと収益が2倍になります。',
+    h('ul', {}, ['サイコロの目の数だけ、矢印か駅を押して1マスずつ進みます。乗り換えは自由で、止まる前なら「1マスもどる」でやり直せます。その場で折り返せるのは終点だけです。', '盤面は「−」と「＋」で、全体・広域・周辺・標準・拡大の5段階に切り替わります。まん中を押すと段階を選べます。「盤面を広く」を押すと操作の欄が小さくなります。', 'パソコンでは矢印キーで進み、Backspace でもどれます。',
+      '目的地に一番乗りすると到着金がもらえ、次の目的地が決まります。', '物件の駅（駅舎のあるマス）に止まると物件を買えます。毎年3月の決算で収益が入り、1駅の物件を全部持つと収益が2倍になります。',
       '最後の決算で、所持金と物件の合計がいちばん多い人の勝ちです。'].map((t) => h('li', {}, t))),
     h('h3', {}, '駅の種類'), h('ul', {}, [['plus', 'お金がもらえる。夏は2倍、冬は半分'], ['minus', 'お金を失う。夏は半分、冬は2倍'], ['card', 'カードを1枚もらえる'], ['shop', 'カードを売り買いできる'], ['city', '物件を買える。目的地にもなる']].map(([k, t]) => h('li', {}, kindDot(k), h('b', {}, KIND[k]), `：${t}`))),
     h('h3', {}, 'カード'), h('p', {}, `はじめに3枚配られ、手札は${RULES.handMax}枚まで。1回の番に1枚使えます。「進む」カードはサイコロの代わりに、それ以外は使ったあとにサイコロを振れます。毎月のように使って、目的地へ急ぐのが勝つコツです。`), btn('カード図鑑を見る', showCards),
@@ -582,7 +590,17 @@ $('menu').addEventListener('click', () => {
 $('goal').addEventListener('click', () => board?.focus(game.s.goal));
 $('see-goal').addEventListener('click', () => board?.focus(game.s.goal));
 $('see-me').addEventListener('click', () => board?.focus(trail?.key === trailKey() ? trail.path.at(-1) : game.s.players[game.s.turn].at));
-$('see-all').addEventListener('click', () => board?.showAll());
+// 拡大の段階。−と＋で1段ずつ、まん中を押すと一覧から選べる
+const openStages = (on) => { $('stages').hidden = !on; $('stage').setAttribute('aria-expanded', on); };
+function onStage(i) {
+  $('stage').replaceChildren(h('b', {}, STAGES[i]), h('span', { className: 'dots', 'aria-hidden': 'true' }, STAGES.map((_, n) => h('i', { className: n <= i ? 'on' : '' }))));
+  $('stage').setAttribute('aria-label', `いまの段階は${STAGES[i]}。押すと選べます`); $('zoom-out').disabled = i === 0; $('zoom-in').disabled = i === STAGES.length - 1;
+  $('stages').replaceChildren(...STAGES.map((name, n) => { const b = btn(name, () => { openStages(false); board.setStage(n); }); b.setAttribute('aria-pressed', n === i); return b; }));
+}
+$('stage').addEventListener('click', () => openStages($('stages').hidden));
+$('zoom-in').addEventListener('click', () => board?.zoom(1));
+$('zoom-out').addEventListener('click', () => board?.zoom(-1));
+$('map').addEventListener('pointerdown', () => openStages(false));
 setInterval(() => { if (game && !busy && !myTurn() && !$('game').hidden && game.s.step !== 'over') panel(); }, 5000);
 
 // 対戦中に再読み込みしても、そのまま席に戻る

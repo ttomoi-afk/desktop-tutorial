@@ -7,18 +7,18 @@ import { FORM_COLOR } from './icons.js';
 import { ARROW, DECK_Y, FLAG_POLE, PEST_BODY, STATION_ROOF, TRAIN, WHEEL, palette } from './models.js';
 import { CHUNK, CHUNKS, FLOOR, X0, X1, Y0, Y1, buildChunk, buildFarRails, buildWater, courseOf, rideHeight, stationAt, wheels } from './world.js';
 import { COLS, GUIDE, KY, ROWS, labels } from './layout.js';
+import { GO, GOAL, INK, MARK, ROOF, WATER, nextStage, stageOf, stageSizes } from './look.js';
 
-const INK = '#2b211d', FONT = '"M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Yu Gothic UI", sans-serif';
+const FONT = '"M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Yu Gothic UI", sans-serif';
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const FOV = 28, TAN = Math.tan(FOV / 2 * Math.PI / 180), FAR = 13;                    // FAR: これより引くと、線路と駅を太い表示に切り替える
-const TOP = { plus: '#2f7fe0', minus: '#e5383b', card: '#f5b81f', shop: '#8a51c4', city: '#fffdf6' };
+const FOV = 28, TAN = Math.tan(FOV / 2 * Math.PI / 180), FAR = 15;                    // FAR: これより引くと、線路と駅を太い表示に切り替える
 const mix = (a, b, k) => a + (b - a) * k, unit = (v) => Math.min(1, Math.max(0, v)), ease = (t) => t * t * (3 - 2 * t);
 const trackOf = new Map(TRACKS.flatMap((t) => [[`${t.a}-${t.b}`, [t, 1]], [`${t.b}-${t.a}`, [t, -1]]]));
 const SHADES = [1, 0.95, 1.05, 0.9, 1, 1, 1, 1];
 
 // 色の番号 → 色の表（256 × 8）。季節が変わったら、この表だけを書き換える
-function paint(tex, season, extra = {}) {
-  const pal = { ...palette(season), body: '#d7141a', pest: FORM_COLOR.normal, ...extra }, d = tex.image.data;
+function paint(tex, season, extra) {
+  const pal = { ...palette(season, !!extra), body: '#d7141a', pest: FORM_COLOR.normal, ...extra }, d = tex.image.data;
   colorNames().forEach((name, i) => { const v = parseInt((name[0] === '#' ? name : pal[name]).slice(1), 16); for (let r = 0; r < 8; r++) { const o = (r * 256 + i) * 4; for (let k = 0; k < 3; k++) d[o + k] = Math.min(255, ((v >> (16 - k * 8)) & 255) * SHADES[r]); d[o + 3] = 255; } });
   tex.needsUpdate = true; return tex;
 }
@@ -32,14 +32,14 @@ function geometry(m) {
 }
 const picture = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t; };
 
-export function createBoard(canvas, { onStation }) {
+export function createBoard(canvas, { onStation, onStage = () => {} }) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });   // 使えない端末では例外になる
   let dpr = Math.min(2, window.devicePixelRatio || 1);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap; renderer.shadowMap.autoUpdate = false;
   const signs = document.createElement('canvas'), ctx = signs.getContext('2d'); signs.className = 'signs'; signs.setAttribute('aria-hidden', 'true'); canvas.after(signs);
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(FOV, 1, 1, 100);
-  const sky = new T.HemisphereLight('#ffffff', '#c9b896', 1.75), sun = new T.DirectionalLight('#fff1d8', 2.15); scene.add(sky, sun, sun.target);
-  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.035; sun.shadow.intensity = 0.62;
+  const sky = new T.HemisphereLight('#ffffff', '#cdd3d8', 1.9), sun = new T.DirectionalLight('#ffffff', 1.95); scene.add(sky, sun, sun.target);
+  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.035; sun.shadow.intensity = 0.42;
   const SUN = new T.Vector3(-0.62, 1.05, 0.34).normalize();
 
   let season = '', owners = [];
@@ -47,43 +47,38 @@ export function createBoard(canvas, { onStation }) {
   const add = (geo, mat, cast = false, parent = scene) => { const m = new T.Mesh(geo, mat); m.castShadow = cast; m.receiveShadow = true; parent.add(m); return m; };
 
   // ── 動かないもの。見えている区画から順に組み立てる
-  const near = new T.Group(), far = new T.Group(), small = new T.Group(); scene.add(near, far, small);
+  const near = new T.Group(), far = new T.Group(), props = new T.Group(); scene.add(near, far, props);
   const waiting = [...CHUNKS];
   function build(limit) {
     if (!waiting.length) return false;
     const t0 = performance.now(); waiting.sort((a, b) => Math.hypot(b.x - cam.x, b.y - cam.y) - Math.hypot(a.x - cam.x, a.y - cam.y));
     do {
       const q = waiting.pop(), p = buildChunk(q); add(geometry(p.land), solid, true); if (Math.abs(q.x - lit.x) < lit.r + CHUNK && Math.abs(q.y - lit.y) < lit.r + CHUNK) renderer.shadowMap.needsUpdate = true;
-      if (p.near.count) add(geometry(p.near), solid, true, near); if (p.small.count) add(geometry(p.small), solid, true, small); if (p.big.count) add(geometry(p.big), solid, true);
+      if (p.near.count) add(geometry(p.near), solid, true, near); if (p.small.count) add(geometry(p.small), solid, true, props); if (p.big.count) add(geometry(p.big), solid, true, props);
     } while (waiting.length && performance.now() - t0 < limit);
     return true;
   }
   add(geometry(buildFarRails()), solid, false, far);
-  const spinners = wheels.map(([x, y]) => { const m = add(geometry(WHEEL), solid); m.position.set(x, 0.98, y); return m; });
+  const spinners = wheels.map(([x, y]) => { const m = add(geometry(WHEEL), solid, false, props); m.position.set(x, 0.98, y); return m; });
 
   // 物件の駅の屋根。独占した人の色に塗り替える
   const cities = BOARD.filter((s) => s.kind === 'city'), M = new T.Matrix4(), Q = new T.Quaternion(), V = (x, y, z) => new T.Vector3(x, y, z);
   const roofs = new T.InstancedMesh(geometry(STATION_ROOF), solid, cities.length), plates = new T.InstancedMesh(geometry(new Mold(40).box(1, 1, 1, 0, 0, 0, 'white')), solid, BOARD.length * 2);
   cities.forEach((s, i) => { const a = stationAt(s); roofs.setMatrixAt(i, M.compose(V(a.x, a.y, a.z), Q, V(a.s, a.s, a.s))); }); roofs.castShadow = roofs.receiveShadow = true; near.add(roofs);
-  BOARD.forEach((s, i) => { plates.setMatrixAt(i * 2, M.compose(V(s.x, 0, s.y), Q, V(s.w * 2 + 1.3, 0.34, s.h * 2 + 1.3))); plates.setMatrixAt(i * 2 + 1, M.compose(V(s.x, 0.3, s.y), Q, V(s.w * 2 + 1, 0.12, s.h * 2 + 1))); plates.setColorAt(i * 2, new T.Color(INK)); });
+  BOARD.forEach((s, i) => { const r = s.kind === 'city' ? 0.06 : -0.1; plates.setMatrixAt(i * 2, M.compose(V(s.x, 0, s.y), Q, V(s.w * 2 + 1 + r, 0.34, s.h * 2 + 1 + r))); plates.setMatrixAt(i * 2 + 1, M.compose(V(s.x, 0.3, s.y), Q, V(s.w * 2 + 0.62 + r, 0.12, s.h * 2 + 0.62 + r))); plates.setColorAt(i * 2, new T.Color(MARK)); });
   far.add(plates);
-  function dress() { cities.forEach((s, i) => roofs.setColorAt(i, new T.Color(owners[s.id] || '#f08a24'))); BOARD.forEach((s, i) => plates.setColorAt(i * 2 + 1, new T.Color(owners[s.id] || TOP[s.kind]))); roofs.instanceColor.needsUpdate = plates.instanceColor.needsUpdate = true; }
+  function dress() { cities.forEach((s, i) => roofs.setColorAt(i, new T.Color(owners[s.id] || ROOF))); BOARD.forEach((s, i) => plates.setColorAt(i * 2 + 1, new T.Color(owners[s.id] || '#ffffff'))); roofs.instanceColor.needsUpdate = plates.instanceColor.needsUpdate = true; }
   dress(); roofs.computeBoundingSphere(); plates.computeBoundingSphere();
 
   // 水面
-  const ripple = picture(512, 512, (c) => {
-    c.fillStyle = '#e3eef3'; c.fillRect(0, 0, 512, 512); c.strokeStyle = '#ffffff'; c.lineWidth = 7; c.lineCap = 'round';
-    for (let i = 0; i < 15; i++) { const x = (i * 197) % 512, y = (i * 131 + 40) % 512, w = 26 + (i * 37) % 26; for (const [a, b] of [[0, 0], [-512, 0], [0, -512], [-512, -512]]) { c.beginPath(); c.moveTo(x + a, y + b); c.quadraticCurveTo(x + a + w / 2, y + b - 14, x + a + w, y + b); c.quadraticCurveTo(x + a + w * 1.5, y + b + 14, x + a + w * 2, y + b); c.stroke(); } }
-  });
-  ripple.wrapS = ripple.wrapT = T.RepeatWrapping; ripple.anisotropy = 4;
   {
-    const { pos, tint } = buildWater(), n = tint.length, g = new T.BufferGeometry(), uv = new Float32Array(n * 2), normal = new Float32Array(n * 3), color = new Float32Array(n * 3), a = new T.Color('#7fdcee'), b = new T.Color('#2f9ed6'), k = new T.Color();
-    for (let i = 0; i < n; i++) { uv[i * 2] = pos[i * 3] / 7; uv[i * 2 + 1] = pos[i * 3 + 2] / 7; normal[i * 3 + 1] = 1; k.copy(a).lerp(b, tint[i] ** 0.7); color.set([k.r, k.g, k.b], i * 3); }
-    g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('normal', new T.BufferAttribute(normal, 3)); g.setAttribute('uv', new T.BufferAttribute(uv, 2)); g.setAttribute('color', new T.BufferAttribute(color, 3));
-    add(g, new T.MeshLambertMaterial({ map: ripple, vertexColors: true }));
+    const { pos, tint } = buildWater(), n = tint.length, g = new T.BufferGeometry(), normal = new Float32Array(n * 3), color = new Float32Array(n * 3), a = new T.Color(WATER[0]), b = new T.Color(WATER[1]), k = new T.Color();
+    for (let i = 0; i < n; i++) { normal[i * 3 + 1] = 1; k.copy(a).lerp(b, tint[i] ** 0.7); color.set([k.r, k.g, k.b], i * 3); }
+    g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('normal', new T.BufferAttribute(normal, 3)); g.setAttribute('color', new T.BufferAttribute(color, 3));
+    add(g, new T.MeshLambertMaterial({ vertexColors: true }));
   }
   {                                                      // 盤の下に落ちる影
-    const soft = picture(256, 256, (c) => { const g = c.createRadialGradient(128, 128, 40, 128, 128, 128); g.addColorStop(0, 'rgb(30 60 90 / .5)'); g.addColorStop(1, 'rgb(30 60 90 / 0)'); c.fillStyle = g; c.fillRect(0, 0, 256, 256); });
+    const soft = picture(256, 256, (c) => { const g = c.createRadialGradient(128, 128, 40, 128, 128, 128); g.addColorStop(0, 'rgb(40 50 60 / .3)'); g.addColorStop(1, 'rgb(40 50 60 / 0)'); c.fillStyle = g; c.fillRect(0, 0, 256, 256); });
     const m = add(new T.PlaneGeometry((X1 - X0) * 1.3, (Y1 - Y0) * 1.36), new T.MeshBasicMaterial({ map: soft, transparent: true, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.set((X0 + X1) / 2 + 6, FLOOR - 0.6, (Y0 + Y1) / 2 + 4);
   }
 
@@ -91,7 +86,10 @@ export function createBoard(canvas, { onStation }) {
   const cam = { x: COLS / 2, y: ROWS / 2, z: 34 };
   let size = { w: 1, h: 1 }, pad = 0, fly = null, dist = 50;                          // pad: 下の操作パネルに隠れる高さ
   const fitZoom = () => Math.min(size.w / (COLS + 4), (size.h - pad) / (ROWS * 0.98 + 6));
-  const clamp = () => { cam.z = Math.min(110, Math.max(fitZoom() * 0.92, cam.z)); cam.x = Math.min(COLS - 2, Math.max(1, cam.x)); cam.y = Math.min(ROWS - 1, Math.max(1, cam.y)); };
+  const stages = () => stageSizes(fitZoom(), size.w < 700);
+  let base = 0, stage = -1;                              // base: 駅へ寄るときの大きさ（選んだ段階を保つ）
+  const usual = () => base || stages()[3];
+  const clamp = () => { cam.z = Math.min(Math.max(110, stages()[4]), Math.max(fitZoom() * 0.92, cam.z)); cam.x = Math.min(COLS - 2, Math.max(1, cam.x)); cam.y = Math.min(ROWS - 1, Math.max(1, cam.y)); };
   function aim() {
     clamp(); const tilt = mix(66, 50, ease(unit((cam.z - 5) / 25))) * Math.PI / 180;    // 近づくほど低い目線にする
     dist = size.h / (2 * TAN * cam.z); camera.aspect = size.w / size.h; camera.near = dist * 0.3; camera.far = dist * 2.4 + 30;
@@ -116,11 +114,10 @@ export function createBoard(canvas, { onStation }) {
   const blobMat = new T.MeshBasicMaterial({ map: blob, transparent: true, depthWrite: false }), trainGeo = geometry(TRAIN), pestGeo = geometry(PEST_BODY);
   const pestMats = Object.fromEntries(Object.entries(FORM_COLOR).map(([f, c]) => { const t = chart(); return [f, { t, c, m: new T.MeshLambertMaterial({ map: t }) }]; })), PEST_SIZE = { normal: 1.15, chibi: 0.8, big: 1.65, storm: 1.25 };
   const flag = new T.Group(), cloth = new T.PlaneGeometry(1.05, 0.66, 8, 1); cloth.translate(0.525, 0, 0);
-  add(geometry(FLAG_POLE), solid, false, flag); const flagCloth = add(cloth, new T.MeshLambertMaterial({ color: '#e3161d', side: T.DoubleSide }), false, flag); flagCloth.position.set(0.03, 1.52, 0);
-  const halo = add(new T.TorusGeometry(0.5, 0.045, 6, 40), new T.MeshBasicMaterial({ color: '#e3161d' })); halo.rotation.x = -Math.PI / 2; halo.receiveShadow = false;
-  const glow = picture(4, 64, (c) => { const g = c.createLinearGradient(0, 0, 0, 64); g.addColorStop(0, 'rgb(255 226 90 / 0)'); g.addColorStop(1, 'rgb(255 214 60 / .75)'); c.fillStyle = g; c.fillRect(0, 0, 4, 64); });
-  const beam = new T.Mesh(new T.CylinderGeometry(0.62, 0.5, 5, 24, 1, true), new T.MeshBasicMaterial({ map: glow, transparent: true, depthWrite: false, side: T.DoubleSide })); beam.renderOrder = 3; scene.add(flag, beam);
-  const shine = new T.MeshBasicMaterial({ color: '#ffd21f' }), shineRed = new T.MeshBasicMaterial({ color: '#e3161d' }), path3 = new T.MeshBasicMaterial({ color: '#ffd21f', transparent: true, opacity: 0.86 });
+  add(geometry(FLAG_POLE), solid, false, flag); const flagCloth = add(cloth, new T.MeshLambertMaterial({ color: GOAL, side: T.DoubleSide }), false, flag); flagCloth.position.set(0.03, 1.52, 0);
+  const halo = add(new T.TorusGeometry(0.5, 0.045, 6, 40), new T.MeshBasicMaterial({ color: GOAL })); halo.rotation.x = -Math.PI / 2; halo.receiveShadow = false;
+  scene.add(flag);
+  const shine = new T.MeshBasicMaterial({ color: GO }), shineRed = new T.MeshBasicMaterial({ color: GOAL }), path3 = new T.MeshBasicMaterial({ color: GO, transparent: true, opacity: 0.86 });
   const arrowGeo = geometry(ARROW), arrowMat = new T.MeshLambertMaterial({ map: colors, emissive: '#5a4200' }), TURN = { right: 0, up: Math.PI / 2, left: Math.PI, down: -Math.PI / 2 }, STEP = { right: [1, 0], left: [-1, 0], up: [0, -1], down: [0, 1] };
   const grown = () => Math.max(1, 15 / cam.z);           // 引いて見たときも、駒と印は小さくしすぎない
   const slot = (i, n, s) => (n < 2 ? [0, 0.13] : n < 3 ? [[-0.2, 0.02], [0.2, 0.3]][i] : [[-0.32, -0.02], [0.32, -0.02], [-0.32, 0.32], [0.32, 0.32]][i]).map((v) => v * (s.w ? 1.25 : 1));
@@ -134,7 +131,7 @@ export function createBoard(canvas, { onStation }) {
     const shown = canvas.clientWidth > 0, busy = fly || walking || fingers.size || waiting.length;
     if (!shown) return;                                  // 盤面が出ていない間は止める（出たときに resize で再開）
     if (!calm || busy || dirty) raf = requestAnimationFrame(frame);
-    if (!busy && !dirty && now - last < (cam.z < FAR ? 90 : 45)) return;                 // 何も動かしていないときは、水面や旗のためにゆっくり描く
+    if (!busy && !dirty && now - last < (cam.z < FAR ? 90 : 45)) return;                 // 何も動かしていないときは、旗や印のためにゆっくり描く
     const dt = Math.min(0.1, (now - last) / 1000); last = now; if (!calm) clock += dt; dirty = false;
     if (fly) { const t = unit((now - fly.t0) / fly.ms), k = ease(t); for (const a of ['x', 'y', 'z']) cam[a] = mix(fly.from[a], fly.to[a], k); if (t >= 1) { fly = null; dirty = true; } }
     if (walking && tokens[front]) { const me = tokens[front], k = 1 - Math.exp(-dt * 7); cam.x = mix(cam.x, me.x, k); cam.y = mix(cam.y, me.z, k); }
@@ -143,17 +140,18 @@ export function createBoard(canvas, { onStation }) {
     if ((fly || walking) && !waiting.length) { slowFrames = Math.max(0, slowFrames + (dt > 0.034 ? 1 : -0.6)); if (slowFrames > 14 && quality > 0) { quality--; slowFrames = 0; dpr = quality ? Math.min(dpr, 1.4) : 1; if (!quality) { sun.castShadow = false; } resize(); } }
   }
   function draw() {
-    aim(); light(); near.visible = cam.z >= FAR; far.visible = !near.visible; small.visible = cam.z >= 5.5;
+    aim(); light(); const now = stageOf(fly ? fly.to.z : cam.z, stages()); if (now !== stage) onStage(stage = now); near.visible = cam.z >= FAR; far.visible = !near.visible; props.visible = near.visible;   // 引いて見るときは、地形・路線・駅だけにする
+   
     const beat = calm ? 0.5 : (Math.sin(clock * 4) + 1) / 2, k = grown();
-    ripple.offset.set(clock * 0.012, Math.sin(clock * 0.3) * 0.02 + clock * 0.006); spinners.forEach((m, i) => { m.rotation.z = -clock * 0.28 + i; });
+    spinners.forEach((m, i) => { m.rotation.z = -clock * 0.28 + i; });
     tokens.forEach((t, i) => {
       const s = t.scale * k * 0.96; t.group.position.set(t.x, t.y, t.z); t.group.scale.setScalar(s); t.group.rotation.y = t.yaw;
       t.pest.visible = !!t.curse; if (t.curse) { t.pest.material = pestMats[t.curse].m; const q = PEST_SIZE[t.curse] * k * Math.max(0.8, t.scale); t.pest.scale.setScalar(q); t.pest.position.set(t.x + 0.52 * k, t.y + (0.6 + beat * 0.12) * k, t.z + 0.1 * k); t.pest.rotation.y = t.curse === 'storm' && !calm ? clock * 7 : 0.25 - beat * 0.4; }
     });
-    flag.visible = halo.visible = beam.visible = goal >= 0;
+    flag.visible = halo.visible = goal >= 0;
     if (goal >= 0) {
       const s = BOARD[goal]; flag.position.set(s.x - (s.w + 0.36) * (k > 1 ? 0 : 1), DECK_Y, s.y - s.h - 0.3); flag.scale.setScalar(k * (s.h ? 1.3 : 1.1));
-      halo.position.set(s.x, 0.24, s.y); halo.scale.set((s.w * 2 + 1.75) * k + beat * 0.25, (s.h * 2 + 1.75) * k + beat * 0.25, k); beam.position.set(s.x, 2.5 * k, s.y); beam.scale.set(k * (s.w * 2 + 1), k, k * (s.h * 2 + 1)); beam.material.opacity = 0.55 + beat * 0.3;
+      halo.position.set(s.x, 0.24, s.y); halo.scale.set((s.w * 2 + 1.75) * k + beat * 0.25, (s.h * 2 + 1.75) * k + beat * 0.25, k);
       const p = cloth.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setZ(i, Math.sin(x * 5 - clock * 6) * 0.09 * x); } p.needsUpdate = true; cloth.computeVertexNormals();
     }
     for (const n of nexts) { const [dx, dy] = STEP[n.dir], b = 0.05 + beat * 0.13, f = 1 + (k - 1) * 0.9; n.mesh.position.set(n.x + dx * b * f, 0.3 + beat * 0.05, n.z + dy * b * f); n.mesh.scale.setScalar(f * 1.05); }
@@ -165,8 +163,8 @@ export function createBoard(canvas, { onStation }) {
   const stock = new Map();
   function sign(id, l, px) {                             // 札の絵。大きさがほぼ同じ間は使い回す
     const old = stock.get(id); if (old && Math.abs(old.px / px - 1) < 0.07) return old.c;
-    const c = old?.c || document.createElement('canvas'), u = px / l.size; c.width = Math.ceil(l.w * u) + 4; c.height = Math.ceil(l.h * u) + Math.ceil(px * 0.22) + 4; const g = c.getContext('2d'), w = l.w * u, h = l.h * u, r = h * 0.24;
-    const box = (y) => { g.beginPath(); g.roundRect(2, 2 + y, w, h, r); }; box(px * 0.15); g.fillStyle = 'rgb(60 40 25 / .75)'; g.fill(); box(0); g.fillStyle = '#fffdf7'; g.fill(); g.lineWidth = Math.max(1, px * 0.07); g.strokeStyle = 'rgb(60 40 25 / .8)'; g.stroke();
+    const c = old?.c || document.createElement('canvas'), u = px / l.size; c.width = Math.ceil(l.w * u) + 4; c.height = Math.ceil(l.h * u) + 4; const g = c.getContext('2d'), w = l.w * u, h = l.h * u, r = h * 0.24;
+    g.beginPath(); g.roundRect(2, 2, w, h, r); g.fillStyle = 'rgb(255 255 255 / .94)'; g.fill(); g.lineWidth = Math.max(1, px * 0.05); g.strokeStyle = 'rgb(38 43 49 / .28)'; g.stroke();
     g.fillStyle = INK; g.font = `${l.big ? 800 : 500} ${px}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(BOARD[id].name, 2 + w / 2, 2 + h * 0.54); stock.set(id, { c, px }); return c;
   }
   function write() {
@@ -174,18 +172,25 @@ export function createBoard(canvas, { onStation }) {
     const heads = tokens.map((t) => { const s = t.scale, [x, y, q] = project(t.x, t.y + (0.98 + (1 - s) * 0.1) * k * s, t.z); return { t, x, y, r: Math.max(9, Math.min(15, 0.24 * q * k * Math.max(0.8, s))) }; });
     const lead = (t) => tokens.length > 1 && t === tokens[front];
     const keep = tokens.map((t) => { const [x, y, q] = project(t.x, t.y + 0.35 * k, t.z), a = 0.5 * q * k * t.scale; return [x - a, y - a * 0.9, x + a, y + a * 0.75]; }).concat(nexts.map((n) => { const [x, y, q] = project(n.mesh.position.x, 0.3, n.mesh.position.z), a = 0.3 * q * k; return [x - a, y - a, x + a, y + a]; })), hit = (b) => keep.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
-    const put = (id, l, x, y, px) => { const c = sign(id, l, Math.max(6, Math.round(px * dpr))), w = l.w * px / l.size, h = c.height / c.width * w, b = [x - w / 2, y - h / 2, x + w / 2, y + h / 2]; if (b[2] < 0 || b[0] > size.w || b[3] < 0 || b[1] > size.h) return; ctx.globalAlpha = hit(b) ? 0.3 : 1; ctx.drawImage(c, b[0], b[1], w, h); ctx.globalAlpha = 1; };
-    if (cam.z >= 15) {
-      for (const s of BOARD) { const l = labels[s.id]; if (cam.z < 24 && !l.big) continue; const [x, y, q] = project(l.x, 0.12, l.y / KY); if (x < -90 || y < -30 || x > size.w + 90 || y > size.h + 30) continue; put(s.id, l, x, y, l.size * q); }
-    } else {
-      const used = []; for (const id of [goal, ...GUIDE]) { if (id < 0) continue; const s = BOARD[id], n = [...s.name].length, l = { size: 11, w: n * 11 + 9, h: 16, big: true }, [x, y0] = project(s.x, 0, s.y), y = y0 + 15, b = [x - l.w / 2, y - 9, x + l.w / 2, y + 9]; if (used.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) continue; used.push(b); put(id, l, x, y, 11); }
-    }
+    // 札は読める大きさに保ち、重なる分は、目的地・駒のいる駅・主な駅・物件の駅の順に残す
+    const used = [], pinned = new Set(nexts.map((n) => n.id));
+    const put = (id, l, px, far) => {
+      const s = BOARD[id], [x0, y0, q] = project(l.x, 0.12, l.y / KY); let x = x0, y = y0; if (x < -90 || y < -30 || x > size.w + 90 || y > size.h + 30) return;
+      const w = l.w * px / l.size, h = l.h * px / l.size, more = px / (l.size * q) - 1;
+      if (far) { [x, y] = project(s.x, 0, s.y); y += 16; } else if (more > 0) { if (Math.abs(l.x - s.x) > s.w + 0.5) x += Math.sign(l.x - s.x) * (w - l.w * q) / 2; else y += Math.sign(l.y / KY - s.y) * (h - l.h * q) / 2; }
+      const b = [x - w / 2, y - h / 2, x + w / 2, y + h / 2], slack = far ? 0 : 3; if (used.some((o) => b[0] < o[2] - slack && b[2] > o[0] + slack && b[1] < o[3] - slack && b[3] > o[1] + slack)) return; used.push(b);
+      const c = sign(id, l, Math.round(px * dpr)), k = px / stock.get(id).px; ctx.globalAlpha = !far && hit(b) ? 0.3 : 1; ctx.drawImage(c, b[0] - 2 * k, b[1] - 2 * k, c.width * k, c.height * k); ctx.globalAlpha = 1;
+    };
+    if (cam.z >= FAR) {
+      const small = cam.z > stages()[3] * 0.8, rank = (s) => (s.id === goal ? 0 : pinned.has(s.id) ? 1 : GUIDE.includes(s.id) ? 2 : labels[s.id].big ? 3 : 4);
+      for (const s of BOARD.filter((q) => small || labels[q.id].big || pinned.has(q.id) || q.id === goal).sort((a, b) => rank(a) - rank(b) || a.id - b.id)) { const l = labels[s.id], q = project(l.x, 0.12, l.y / KY)[2]; put(s.id, l, Math.min(20, Math.max(11, l.size * q))); }
+    } else for (const id of [goal, ...GUIDE]) if (id >= 0) { if (id !== goal && !used.pins) { used.pins = true; for (const { x, y, r } of heads) used.push([x - r, y - r * 1.9, x + r, y + r * 0.8]); } const n = [...BOARD[id].name].length; put(id, { ...labels[id], size: 12, w: n * 12 + 10, h: 18, big: true }, 12, true); }
     for (const { t, x, y: y0, r: r0 } of heads.sort((a, b) => lead(a.t) - lead(b.t) || a.y - b.y)) { const r = r0 * (lead(t) ? 1.25 : 1), y = y0 - (lead(t) && !walking ? 3 + Math.abs(Math.sin(clock * 3)) * 5 : 0); ctx.beginPath(); ctx.moveTo(x - r * 0.42, y - r * 0.2); ctx.lineTo(x, y + r * 0.62); ctx.lineTo(x + r * 0.42, y - r * 0.2); ctx.fillStyle = t.color; ctx.fill(); ctx.beginPath(); ctx.arc(x, y - r * 0.75, r, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = r * 0.3; ctx.strokeStyle = t.color; ctx.stroke(); ctx.fillStyle = INK; ctx.font = `800 ${r * 1.15}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t.letter, x, y - r * 0.68); }
     if (goal >= 0) {
       const s = BOARD[goal], [x, y] = project(s.x, 0.2, s.y), bottom = size.h - pad, m = 26;
       if (x < 0 || x > size.w || y < 0 || y > bottom) {
         const cx = size.w / 2, cy = bottom / 2, a = Math.atan2(y - cy, x - cx), q = Math.min((cx - m) / Math.abs(Math.cos(a) || 1e-6), (cy - m) / Math.abs(Math.sin(a) || 1e-6)); ctx.save(); ctx.translate(cx + Math.cos(a) * q, cy + Math.sin(a) * q); ctx.rotate(a);
-        ctx.beginPath(); ctx.arc(0, 0, 15, 0.75, Math.PI * 2 - 0.75); ctx.lineTo(25, 0); ctx.closePath(); ctx.fillStyle = '#d7141a'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.rotate(-a); ctx.beginPath(); ctx.moveTo(-3, 8); ctx.lineTo(-3, -8); ctx.lineTo(8, -4); ctx.lineTo(-3, 0); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 2; ctx.stroke(); ctx.restore();
+        ctx.beginPath(); ctx.arc(0, 0, 15, 0.75, Math.PI * 2 - 0.75); ctx.lineTo(25, 0); ctx.closePath(); ctx.fillStyle = GOAL; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.rotate(-a); ctx.beginPath(); ctx.moveTo(-3, 8); ctx.lineTo(-3, -8); ctx.lineTo(8, -4); ctx.lineTo(-3, 0); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 2; ctx.stroke(); ctx.restore();
       }
     }
   }
@@ -198,16 +203,17 @@ export function createBoard(canvas, { onStation }) {
 
   // ── 指とマウスの操作（1本で移動、2本で拡大）
   const fingers = new Map(); let dragged = 0;
+  const settle = () => { if (cam.z >= FAR) base = cam.z; };   // 指やホイールで決めた大きさも、次に駅へ寄るときに使う
   const hold = (px, py, change) => { aim(); const a = toMap(px, py); change(); aim(); const b = toMap(px, py); cam.x += a[0] - b[0]; cam.y += a[1] - b[1]; wake(); };
   canvas.addEventListener('pointerdown', (e) => { fly = null; if (!fingers.size) dragged = 0; fingers.set(e.pointerId, [e.clientX, e.clientY]); });
   canvas.addEventListener('pointermove', (e) => {
     const old = fingers.get(e.pointerId); if (!old) return;
     const other = [...fingers].find(([id]) => id !== e.pointerId)?.[1], now = [e.clientX, e.clientY]; dragged += Math.hypot(now[0] - old[0], now[1] - old[1]); fingers.set(e.pointerId, now);
     if (dragged > 6 && !canvas.hasPointerCapture(e.pointerId)) canvas.setPointerCapture(e.pointerId);
-    if (other) { const before = Math.hypot(old[0] - other[0], old[1] - other[1]), after = Math.hypot(now[0] - other[0], now[1] - other[1]); if (before > 0) hold((now[0] + other[0]) / 2, (now[1] + other[1]) / 2, () => { cam.z *= after / before; }); } else if (dragged > 6) { aim(); const a = toMap(...old), b = toMap(...now); cam.x += a[0] - b[0]; cam.y += a[1] - b[1]; wake(); }
+    if (other) { const before = Math.hypot(old[0] - other[0], old[1] - other[1]), after = Math.hypot(now[0] - other[0], now[1] - other[1]); if (before > 0) hold((now[0] + other[0]) / 2, (now[1] + other[1]) / 2, () => { cam.z *= after / before; }); settle(); } else if (dragged > 6) { aim(); const a = toMap(...old), b = toMap(...now); cam.x += a[0] - b[0]; cam.y += a[1] - b[1]; wake(); }
   });
   for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, (e) => { fingers.delete(e.pointerId); });
-  canvas.addEventListener('wheel', (e) => { e.preventDefault(); fly = null; hold(e.clientX, e.clientY, () => { cam.z *= Math.exp(-e.deltaY * 0.0015); }); }, { passive: false });
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); fly = null; hold(e.clientX, e.clientY, () => { cam.z *= Math.exp(-e.deltaY * 0.0015); }); settle(); }, { passive: false });
   canvas.addEventListener('click', (e) => {
     if (dragged > 6) return; aim();
     const r = canvas.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
@@ -261,8 +267,13 @@ export function createBoard(canvas, { onStation }) {
       walking--; wake();
     },
     setPad(px) { if (pad !== px) { pad = px; wake(); } },
-    focus(id, z = Math.max(cam.z, size.w < 700 ? 36 : 46), ms) { flyTo(BOARD[id].x, BOARD[id].y, z, ms); },
-    showAll() { flyTo((COLS - 1) / 2, ROWS / 2 - 1, fitZoom(), 700); },
+    focus(id, z = usual(), ms) { flyTo(BOARD[id].x, BOARD[id].y, z, ms); },
+    // 拡大の段階。i: 0（全体）〜4（拡大）。全体から寄るときは、手番の駒のまわりを見せる
+    setStage(i) {
+      const sizes = stages(), whole = stageOf(fly ? fly.to.z : cam.z, sizes) === 0, me = tokens[front], to = fly?.to || cam; if (sizes[i] >= FAR) base = sizes[i]; if (i !== stage) onStage(stage = i);
+      if (i === 0) flyTo((COLS - 1) / 2, ROWS / 2 - 1, sizes[0], 450); else flyTo(whole && me ? me.x : to.x, whole && me ? me.z : to.y, sizes[i], 350);
+    },
+    zoom(dir) { this.setStage(nextStage(fly ? fly.to.z : cam.z, stages(), dir)); },
     // 何駅かが全部見えるように寄せる
     frame(ids) { const xs = ids.map((i) => BOARD[i].x), ys = ids.map((i) => BOARD[i].y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys); flyTo((x0 + x1) / 2, (y0 + y1) / 2, Math.min(size.w < 700 ? 36 : 46, Math.max(15, Math.min(size.w / (x1 - x0 + 4), (size.h - pad) / ((y1 - y0) * 0.8 + 4))))); },
     look(x, y, z) { fly = null; Object.assign(cam, { x, y, z }); wake(); },
