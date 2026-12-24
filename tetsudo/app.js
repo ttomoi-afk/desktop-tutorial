@@ -1,7 +1,7 @@
-// app.js — 画面と進行。ルールは engine.js、通信は room.js、路線図は board.js。
-import { BOARD, DEEDS, LINES, TRACKS, deedsAt, distancesFrom, idOf } from './map.js';
-import { CARDS, RULES, VERSION, act, assetsOf, costOf, cpuAction, deedsOf, destinations, goalDistance, humans, incomeOf, isMonopoly, newGame, pathTo, ranking, seasonOf } from './engine.js';
-import { PEST, createBoard } from './board.js';
+// app.js — 画面と進行。ルールは engine.js、通信は room.js、盤面は board.js（立体）か board-flat.js（平面）。
+import { BOARD, DEEDS, LINES, TRACKS, deedsAt, distancesFrom, headingOf } from './map.js';
+import { CARDS, RULES, VERSION, act, assetsOf, costOf, cpuAction, deedsOf, destinations, goalDistance, humans, incomeOf, isMonopoly, newGame, nextSteps, pathTo, ranking, seasonOf } from './engine.js';
+import { PEST } from './layout.js';
 import { cleanCode, makeCode, openRoom } from './room.js';
 
 const $ = (id) => document.getElementById(id);
@@ -39,8 +39,9 @@ let speed = store.get('fast') ? 0.4 : 1;
 
 let room = null, snap = null, connected = true, satOnce = false;
 let game = null;   // { id, start, s, log, applied, feed, local }
-let busy = false, sending = false, chosen = null, since = 0;
-let board = null;
+let busy = false, sending = false, since = 0;
+let trail = null, stepping = false;   // 進む途中の道 { key, path: [駅id…] } と、駒が動いている最中か
+let board = null, making = null;      // 盤面と、その準備
 
 function show(id) { for (const x of ['home', 'lobby', 'game']) $(x).hidden = x !== id; }
 function sheet(...kids) { $('sheet-body').replaceChildren(...kids.flat().filter(Boolean)); if (!$('sheet').open) $('sheet').showModal(); $('sheet').scrollTop = 0; }
@@ -48,14 +49,6 @@ const closeSheet = () => $('sheet').open && $('sheet').close();
 $('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) closeSheet(); });
 
 // ═══ ホーム
-{
-  const svg = $('poster');
-  svg.setAttribute('viewBox', '10 2 30 34'); svg.setAttribute('preserveAspectRatio', 'xMidYMin slice');
-  const hot = LINES.findIndex((l) => l[0] === '御堂筋線'), goal = BOARD[idOf['千里中央']];
-  svg.innerHTML = TRACKS.map((t) => `<line class="${t.lines.includes(hot) ? 'hot' : ''}" x1="${BOARD[t.a].x}" y1="${BOARD[t.a].y}" x2="${BOARD[t.b].x}" y2="${BOARD[t.b].y}"/>`).join('') +
-    BOARD.filter((s) => s.kind === 'city').map((s) => `<rect x="${s.x - 0.3}" y="${s.y - 0.3}" width=".6" height=".6" rx=".12"/>`).join('') +
-    `<path d="M${goal.x} ${goal.y}v-2.6l1.9.7-1.9.8z" stroke="#ffd02e" stroke-width=".2" stroke-linejoin="round"/>`;
-}
 const invite = cleanCode(new URLSearchParams(location.search).get('room'));
 $('name').value = store.get('name') || '';
 if (invite) {
@@ -197,14 +190,30 @@ function soloSetup() {
 }
 
 // ═══ 対戦
-function openGame(id, start, log) {
+async function openGame(id, start, log) {
   game = { id, start, log, applied: 0, s: newGame(start), feed: [], local: id === 'local' };
-  chosen = null; sending = false; busy = false;
+  trail = null; stepping = false; sending = false; busy = false;
   closeSheet(); show('game');
-  board ??= createBoard($('board'), { onStation });
+  const g = game;
+  if (!board) { busy = true; $('panel').replaceChildren(h('p', { className: 'note' }, '盤面を用意しています…')); await (making ??= makeBoard()); if (game !== g) return; busy = false; }
   board.setPlayers(game.s.players);
   pump(true);
 }
+// 盤面を作る。立体で表示できない端末と「かるい表示」では、平面の盤面にする
+const flatView = () => store.get('flat') || new URLSearchParams(location.search).has('flat');
+async function makeBoard() {
+  board?.dispose?.(); board = null;
+  const fresh = () => { const c = $('board').cloneNode(); $('board').replaceWith(c); return c; };
+  if (!flatView()) try { board = (await import('./board.js')).createBoard(fresh(), { onStation }); } catch (e) { console.warn('[rail] 立体表示を使えないため、平面で表示します', e); }
+  board ??= (await import('./board-flat.js')).createBoard(fresh(), { onStation });
+}
+async function switchView() {
+  store.set('flat', !flatView() || null); if (!game || busy || stepping) return location.reload();
+  const g = game; busy = true; await (making = makeBoard()); if (game !== g) return;
+  busy = false; board.setPlayers(g.s.players); render(); board.focus(g.s.players[g.s.turn].at, undefined, 0);
+}
+// 遊びはじめる前に、盤面の部品を先に取り寄せておく
+if (!flatView()) addEventListener('load', () => { for (const f of ['board', 'world', 'models', 'mold', 'vendor/three']) document.head.append(h('link', { rel: 'modulepreload', href: `./${f}.js` })); });
 const mySeats = () => (!game ? [] : game.local ? game.s.players.map((_, i) => i).filter((i) => !game.start.players[i].cpu) : game.start.players.map((p, i) => (p.cid === cid ? i : -1)).filter((i) => i >= 0));
 const myTurn = () => !busy && !sending && !game.s.players[game.s.turn].cpu && mySeats().includes(game.s.turn);
 
@@ -225,9 +234,9 @@ async function pump(quiet = false) {
     }
   } finally { if (game === g) busy = false; }
   if (game !== g) return;
-  since = Date.now(); chosen = null;
+  since = Date.now();
   render();
-  if (quiet) board.focus(g.s.players[g.s.turn].at, 44, 0);
+  if (quiet) board.focus(g.s.players[g.s.turn].at, undefined, 0);
   if (g.s.step === 'over') result();
 }
 
@@ -280,21 +289,27 @@ const wait = (ms) => new Promise((r) => { if (document.hidden) r(); else setTime
 async function banner(text, cls, ms) { const b = $('banner'); b.textContent = text; b.className = `on ${cls}`; await wait(ms); b.className = cls; }
 const PIPS = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
 async function showDice(dice) {
-  const box = $('dice');
-  const face = (n) => h('div', { className: `die${n === 1 ? ' one' : ''}` }, PIPS[n].map((i) => h('i', { style: { 'grid-area': `${Math.floor(i / 3) + 1} / ${(i % 3) + 1}` } })));
-  box.className = 'on';
-  for (let k = 0; k < 6; k++) { box.replaceChildren(...dice.map(() => face(1 + Math.floor(Math.random() * 6)))); await wait(65); }
-  box.replaceChildren(...dice.map(face)); await wait(520);
-  box.className = '';
+  const box = $('dice'), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const face = (n) => h('div', { className: `face f${n}` }, PIPS[n].map((i) => h('i', { style: { 'grid-area': `${Math.floor(i / 3) + 1} / ${(i % 3) + 1}` } })));
+  const cubes = dice.map(() => h('div', { className: 'die' }, [1, 2, 3, 4, 5, 6].map(face)));
+  box.replaceChildren(...cubes.map((c) => h('div', { className: 'throw' }, c))); box.className = 'on';
+  cubes.forEach((c, i) => {                              // 投げ上げて、弾みながら出た目で止まる
+    const [x, y] = [[], [0, 0], [0, -90], [-90, 0], [90, 0], [0, 90], [0, 180]][dice[i]], at = (up, a, b) => `translateY(${up}px) rotateX(-24deg) rotateY(${22 - i * 9}deg) rotateX(${x + a}deg) rotateY(${y + b}deg)`;
+    c.style.transform = at(0, 0, 0);
+    if (!still) c.animate([{ transform: at(-190, -620 - i * 90, 500), easing: 'ease-in' }, { transform: at(0, -250, 210), offset: 0.46, easing: 'ease-out' }, { transform: at(-46, -90, 80), offset: 0.64, easing: 'ease-in' }, { transform: at(0, 0, 0), offset: 0.82, easing: 'ease-out' }, { transform: at(-9, 0, 0), offset: 0.91, easing: 'ease-in' }, { transform: at(0, 0, 0) }], { duration: 850 * speed });
+  });
+  await wait(still ? 500 : 1300); box.className = '';
 }
 // 演出。終わってから画面全体を最新の局面に合わせる
 async function play(g, ev) {
-  $('panel').replaceChildren(h('p', { className: 'note' }, '進行中…')); board.setEnds([]); pad();
+  $('panel').replaceChildren(h('p', { className: 'note' }, '進行中…')); board.setMarks(); leftSign(null); pad();
   for (const e of ev) {
     if (game !== g) return;
     const w = note(e);
     if (e.k === 'roll') { await showDice(e.dice); continue; }
-    if (e.k === 'move') { board.focus(e.path[0], undefined, 250 * speed); await wait(260); await board.walk(e.p, e.path, 190 * speed); continue; }
+    // 自分で歩いた分は、もう画面の上で動かしてある
+    if (e.k === 'move' && trail?.path.join() === e.path.join() && mySeats().includes(e.p)) { trail = null; continue; }
+    if (e.k === 'move') { board.focus(e.path[0], undefined, 250 * speed); await wait(260); await board.walk(e.p, e.path, 230 * speed); continue; }
     if (e.k === 'warp') { board.focus(e.at); await banner(...w, 1100); continue; }
     if (e.k === 'goal') { board.setGoal(e.at); board.focus(e.at); await banner(...w, 1700); continue; }
     if (e.k === 'settle') { await settleSheet(e); continue; }
@@ -309,7 +324,7 @@ function render() {
   const { s } = game, season = SEASON_NAME[seasonOf(s.month)] || (s.month < 6 ? '春' : '秋');
   $('when').replaceChildren(h('span', { className: 'num' }, `${s.month}月`), `${s.year}年目 ${season}`);
   const me = mySeats().includes(s.turn) ? s.turn : mySeats()[0] ?? s.turn;
-  $('goal').replaceChildren(h('small', {}, `目的地まで ${goalDistance(s, me)}駅${me === s.turn && mySeats().length ? '' : `（${nameOf(me)}）`}`), h('b', {}, BOARD[s.goal].name));
+  $('goal').replaceChildren(h('small', {}, `目的地${me === s.turn && mySeats().length ? '' : `（${nameOf(me)}から）`}`), h('b', {}, BOARD[s.goal].name), h('span', {}, 'まで', h('b', { className: 'num' }, goalDistance(s, me)), 'マス'));
   const rank = ranking(s);
   $('players').replaceChildren(...s.players.map((p, i) => {
     const off = !game.local && !p.cpu && !snap.online.has(game.start.players[i].cid);
@@ -318,17 +333,19 @@ function render() {
     if (s.pest?.on === i) { const v = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); v.setAttribute('viewBox', '0 0 100 100'); if (s.pest.big) v.classList.add('huge'); v.innerHTML = PEST; b.append(v); }
     return b;
   }));
+  board.setSeason({ summer: 'summer', winter: 'winter' }[seasonOf(s.month)] || (s.month < 6 ? 'spring' : 'autumn'));
   board.setGoal(s.goal);
   board.setOwners((id) => (deedsAt[id] && isMonopoly(s, id) ? s.players[s.owner[deedsAt[id][0]]].color : ''));
-  board.sync(s);
+  board.sync(s, s.step === 'move' && trail?.key === trailKey() ? trail.path.at(-1) : null);
   panel();
 }
 const wide = () => matchMedia('(min-width: 900px)').matches;
-const pad = () => { const px = wide() ? 0 : $('panel').offsetHeight; board.setPad(px); $('map').style.setProperty('--pad', px + 'px'); };
+const pad = () => { const px = $('tools').offsetHeight + (wide() ? 0 : $('panel').offsetHeight); board.setPad(px); $('map').style.setProperty('--pad', px + 'px'); };
 
 function panel() {
   const { s } = game, box = $('panel'), p = s.turn, me = s.players[p];
-  board.setEnds([]);
+  if (stepping) return;
+  board.setMarks(s.step === 'move' && trail?.key === trailKey() ? { path: trail.path } : {}); leftSign(null);
   const put = (...k) => { box.replaceChildren(...k.flat().filter(Boolean)); if (wide() && game.feed.length) box.append(h('div', { className: 'log' }, h('b', {}, 'これまでの出来事'), game.feed.slice(0, 30).map((t) => h('div', {}, t)))); pad(); };
   if (s.step === 'over') return put(btn('結果を見る', result, 'main'));
   if (!connected && !game.local) return put(h('h2', {}, '接続が切れました'), h('p', {}, '自動でつなぎ直しています。つながると続きから遊べます。'));
@@ -353,27 +370,7 @@ function panel() {
         return b;
       })));
   }
-  if (s.step === 'move') {
-    const ends = destinations(s, p, s.steps), dist = distancesFrom(s.goal);
-    const ids = [...ends.keys()].sort((a, b) => dist[a] - dist[b] || a - b);
-    const draw = (first) => {
-      const path = chosen != null ? pathTo(ends.get(chosen)) : null, met = chosen != null ? ends.get(chosen).met : -1;
-      board.setEnds(ids, chosen, path);
-      const top = box.querySelector('.ends')?.scrollTop || 0;
-      put(h('h2', {}, `${s.steps}駅進めます`),
-        h('div', { className: 'ends' }, ids.map((id) => {
-          const b = h('button', { type: 'button', className: id === s.goal ? 'goal-end' : '', on: { click: () => { chosen = id; draw(); } } }, kindDot(BOARD[id].kind), BOARD[id].name, h('small', {}, id === s.goal ? '目的地に到着！' : `${KIND[BOARD[id].kind]}・あと${dist[id]}駅`));
-          b.setAttribute('aria-pressed', id === chosen); return b;
-        })),
-        met >= 0 && h('p', { className: 'note' }, `途中で${nameOf(met)}とすれ違い、スカンピンを押し付けられます。`),
-        chosen != null ? btn(`${BOARD[chosen].name}へ進む`, () => send({ t: 'move', to: chosen }), 'main') : h('p', { className: 'note' }, '路線図の光っている駅か、上の一覧から止まる駅を選んでください。'));
-      box.querySelector('.ends').scrollTop = top;
-      if (first) board.frame([me.at, ...ids]);
-    };
-    game.pickEnd = (id) => { if (!ends.has(id)) return false; chosen = id; draw(); return true; };
-    if (chosen != null && !ends.has(chosen)) chosen = null;
-    return draw(true);
-  }
+  if (s.step === 'move') return movePanel(put, s, p);
   board.focus(me.at);
   if (s.step === 'city') return cityPanel(put, s, p, me);
   if (s.step === 'shop') {
@@ -405,20 +402,81 @@ function cityPanel(put, s, p, me) {
   sum();
 }
 
+// ── 1マスずつ進む。歩いた道 trail は自分の画面だけで持ち、止まる駅を決めたときにまとめて送る
+const ARROW = { up: '↑', down: '↓', left: '←', right: '→' };
+const EFFECT = { city: '物件を買えます', plus: 'お金がもらえます', minus: 'お金を失います', card: 'カードを1枚もらえます', shop: 'カードを売り買いできます' };
+const trailKey = () => `${game.id}/${game.s.count}/${game.s.steps}`;
+const linesBetween = (a, b) => TRACKS.find((t) => (t.a === a && t.b === b) || (t.a === b && t.b === a)).lines.map((l) => LINES[l]);
+function movePanel(put, s, p) {
+  const at = s.players[p].at;
+  if (trail?.key !== trailKey()) { trail = { key: trailKey(), path: [at] }; board.focus(at); }
+  const path = trail.path, here = path.at(-1), left = s.steps - (path.length - 1), dist = distancesFrom(s.goal);
+  const ways = left ? nextSteps(s, p, path) : [], ends = destinations(s, p, ways.length ? left : 0, path);
+  const back = btn('1マスもどる', stepBack); back.disabled = path.length < 2;
+  leftSign(ways.length ? left : 0);
+  if (!ways.length) {
+    const met = ends.get(here).met;
+    board.setMarks({ path });
+    return put(h('h2', {}, `${BOARD[here].name}に止まりますか？`), h('p', {}, kindDot(BOARD[here].kind), here === s.goal ? '目的地に到着！' : `${KIND[BOARD[here].kind]}の駅。${EFFECT[BOARD[here].kind]}`),
+      met >= 0 && h('p', { className: 'note' }, `途中で${nameOf(met)}とすれ違い、スカンピンを押し付けられます。`),
+      h('div', { className: 'btns foot' }, back, btn('ここに止まる', stop, 'main')));
+  }
+  board.setMarks({ stops: [...ends.keys()], path, ways });
+  put(h('h2', {}, path.length > 1 ? `${BOARD[here].name}から` : '進む向きを選んでください'),
+    h('div', { className: 'ways' }, ways.map((id) => h('button', { type: 'button', on: { click: () => stepTo(id) } }, h('span', { className: 'arrow' }, ARROW[headingOf(here, id)]),
+      h('span', {}, kindDot(BOARD[id].kind), BOARD[id].name, h('small', {}, linesBetween(here, id).map((l) => h('i', { style: { '--c': l[1] }, title: l[0] })), linesBetween(here, id)[0][0]))))),
+    h('div', { className: 'btns foot' }, back, btn(`止まれる駅（${ends.size}）`, () => endSheet(ends, dist))));
+}
+const canStep = () => game && game.s.step === 'move' && myTurn() && !stepping && trail?.key === trailKey();
+async function walkOn(ids) {
+  if (!canStep()) return;
+  const g = game, t = trail; stepping = true; board.setMarks({ path: t.path });
+  for (const id of ids) { const from = t.path.at(-1); t.path = [...t.path, id]; leftSign(g.s.steps - t.path.length + 1); await board.walk(g.s.turn, [from, id], 200 * speed); }
+  stepping = false;
+  if (game === g && trail === t) { board.sync(g.s, t.path.at(-1)); panel(); }
+}
+const stepTo = (id) => { if (canStep() && nextSteps(game.s, game.s.turn, trail.path).includes(id)) walkOn([id]); };
+async function stepBack() {
+  if (!canStep() || trail.path.length < 2) return;
+  const g = game, t = trail, here = t.path.at(-1), from = t.path.at(-2); stepping = true;
+  t.path = t.path.slice(0, -1); board.setMarks({ path: t.path });
+  await board.walk(g.s.turn, [here, from], 140 * speed); stepping = false;
+  if (game === g && trail === t) { board.sync(g.s, from); panel(); }
+}
+const stop = () => { if (canStep()) send({ t: 'move', path: trail.path }); };
+function endSheet(ends, dist) {
+  sheet(h('h2', {}, '止まれる駅'), h('p', { className: 'note' }, '目的地に近い順です（あと＝目的地までのマス数）。選ぶとそこまで進みます。止まる前なら、もどって選び直せます。'),
+    h('div', { className: 'ends' }, [...ends.keys()].sort((a, b) => dist[a] - dist[b] || a - b).map((id) => h('button', { type: 'button', className: id === game.s.goal ? 'goal-end' : '', on: { click: () => { closeSheet(); goTo(id); } } },
+      kindDot(BOARD[id].kind), BOARD[id].name, h('small', {}, id === game.s.goal ? '目的地に到着！' : `${KIND[BOARD[id].kind]}・あと${dist[id]}マス`)))), btn('閉じる', closeSheet));
+}
+// 残りのマス数でちょうど止まれる駅なら、そこまで一気に進む
+function goTo(id) {
+  if (!canStep()) return false;
+  const { s } = game, left = s.steps - trail.path.length + 1, end = left > 0 && destinations(s, s.turn, left, trail.path).get(id);
+  if (!end) return false;
+  walkOn(pathTo(end).slice(1)); return true;
+}
+function leftSign(n) { $('left').hidden = n == null; if (n != null) $('left').replaceChildren('あと', h('b', { className: 'num' }, n), 'マス'); }
+document.addEventListener('keydown', (e) => {
+  if ($('sheet').open || $('game').hidden || !canStep() || e.ctrlKey || e.metaKey || e.altKey) return;
+  const dir = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[e.key], here = trail.path.at(-1);
+  if (dir) { const id = nextSteps(game.s, game.s.turn, trail.path).find((x) => headingOf(here, x) === dir); e.preventDefault(); if (id != null && trail.path.length <= game.s.steps) stepTo(id); } else if (e.key === 'Backspace') { e.preventDefault(); stepBack(); }
+});
+
 function onStation(id) {
-  if (!game) return;
-  if (game.s.step === 'move' && myTurn() && game.pickEnd?.(id)) return;
+  if (!game || stepping) return;
+  if (canStep()) { const left = game.s.steps - trail.path.length + 1; if (left > 0 && nextSteps(game.s, game.s.turn, trail.path).includes(id)) return stepTo(id); if (goTo(id)) return; }
   const st = BOARD[id], { s } = game;
   const mine = mySeats()[0] ?? s.turn;
   sheet(h('h2', {}, st.name), h('div', { className: 'lines' }, st.lines.map((l) => h('span', { style: { '--c': LINES[l][1] } }, LINES[l][0]))),
-    h('p', {}, kindDot(st.kind), `${KIND[st.kind]}の駅・目的地まで${distancesFrom(s.goal)[id]}駅・${nameOf(mine)}から${distancesFrom(id)[s.players[mine].at]}駅`),
+    h('p', {}, kindDot(st.kind), `${KIND[st.kind]}の駅・目的地まで${distancesFrom(s.goal)[id]}マス・${nameOf(mine)}から${distancesFrom(id)[s.players[mine].at]}マス`),
     deedsAt[id] && h('div', { className: 'goods' }, deedsAt[id].map((d) => h('div', { className: 'good off' }, h('span', { className: 'dot', style: { '--c': s.owner[d] >= 0 ? s.players[s.owner[d]].color : '#fff', border: '1px solid #999' } }), h('b', {}, DEEDS[d].title), h('span', { className: 'price' }, yen(DEEDS[d].price)), h('small', {}, `収益率${DEEDS[d].rate}%${s.owner[d] >= 0 ? `・${nameOf(s.owner[d])}の物件` : '・持ち主なし'}`)))),
     btn('閉じる', closeSheet));
 }
 function playerSheet(i) {
   const { s } = game, p = s.players[i], deeds = deedsOf(s, i), places = [...new Set(deeds.map((d) => d.at))];
   const mine = mySeats().includes(i);
-  sheet(h('h2', {}, p.name), h('p', {}, `所持金 ${yen(p.cash)}／総資産 ${yen(assetsOf(s, i))}`, h('br'), `次の決算の収益 ${yen(incomeOf(s, i))}`, h('br'), `いる駅 ${BOARD[p.at].name}（目的地まで${goalDistance(s, i)}駅）`),
+  sheet(h('h2', {}, p.name), h('p', {}, `所持金 ${yen(p.cash)}／総資産 ${yen(assetsOf(s, i))}`, h('br'), `次の決算の収益 ${yen(incomeOf(s, i))}`, h('br'), `いる駅 ${BOARD[p.at].name}（目的地まで${goalDistance(s, i)}マス）`),
     h('h3', {}, `カード ${p.cards.length}枚`), mine ? h('p', {}, p.cards.map((c) => CARDS[c].name).join('、') || 'なし') : h('p', { className: 'note' }, '中身は本人だけが見られます'),
     h('h3', {}, `物件 ${deeds.length}件`), deeds.length ? h('ul', {}, places.map((at) => h('li', {}, h('b', {}, BOARD[at].name + (isMonopoly(s, at) ? '（独占）' : '')), `：${deeds.filter((d) => d.at === at).map((d) => d.title).join('、')}`))) : h('p', {}, 'なし'),
     h('div', { className: 'btns' }, btn('いる駅を見る', () => { closeSheet(); board.focus(p.at); }), btn('閉じる', closeSheet)));
@@ -450,8 +508,8 @@ function result() {
 
 function showHelp() {
   sheet(h('h2', {}, '遊び方'),
-    h('ul', {}, ['サイコロの目の数だけ、ちょうど進みます。乗り換えも自由です。来た道をその場で引き返せるのは終点だけです。',
-      '目的地に一番乗りすると到着金がもらえ、次の目的地が決まります。', '物件の駅（白い四角）に止まると物件を買えます。毎年3月の決算で収益が入り、1駅の物件を全部持つと収益が2倍になります。',
+    h('ul', {}, ['サイコロの目の数だけ、矢印か駅を押して1マスずつ進みます。乗り換えは自由で、止まる前なら「1マスもどる」でやり直せます。その場で折り返せるのは終点だけです。', 'パソコンでは矢印キーで進み、Backspace でもどれます。',
+      '目的地に一番乗りすると到着金がもらえ、次の目的地が決まります。', '物件の駅（駅舎のある白いマス）に止まると物件を買えます。毎年3月の決算で収益が入り、1駅の物件を全部持つと収益が2倍になります。',
       '最後の決算で、所持金と物件の合計がいちばん多い人の勝ちです。'].map((t) => h('li', {}, t))),
     h('h3', {}, '駅の種類'), h('ul', {}, [['plus', 'お金がもらえる。夏は2倍、冬は半分'], ['minus', 'お金を失う。夏は半分、冬は2倍'], ['card', 'カードを1枚もらえる'], ['shop', 'カードを売り買いできる'], ['city', '物件を買える。目的地にもなる']].map(([k, t]) => h('li', {}, kindDot(k), h('b', {}, KIND[k]), `：${t}`))),
     h('h3', {}, 'スカンピン'), h('p', {}, 'だれかが目的地に着くと、いちばん遠い人に付いて毎月悪さをします。ほかの人とすれ違えば押し付けられます。長く居座ると大スカンピンに変身するので、早めに手放しましょう。'),
@@ -461,15 +519,15 @@ $('menu').addEventListener('click', () => {
   const url = room && `${location.origin}${location.pathname}?room=${room.code}`;
   const free = !game.local && !mySeats().length ? game.start.players.map((p, i) => !p.cpu && btn(`${p.name}の席で続ける`, () => { closeSheet(); room.takeSeat(i).catch((e) => fail(why(e))); })).filter(Boolean) : [];
   sheet(h('h2', {}, 'メニュー'), room && h('p', {}, '部屋番号 ', h('b', { className: 'num' }, room.code)), free.length > 0 && [h('p', { className: 'note' }, '観戦中です。別の端末から続きを遊ぶときは、自分の席を選んでください。'), h('div', { className: 'btns' }, free)],
-    h('div', { className: 'btns' }, btn(speed < 1 ? '演出：速い' : '演出：ふつう', (e) => { speed = speed < 1 ? 1 : 0.4; store.set('fast', speed < 1); e.currentTarget.textContent = speed < 1 ? '演出：速い' : '演出：ふつう'; }), btn('遊び方', showHelp),
+    h('div', { className: 'btns' }, btn(speed < 1 ? '演出：速い' : '演出：ふつう', (e) => { speed = speed < 1 ? 1 : 0.4; store.set('fast', speed < 1); e.currentTarget.textContent = speed < 1 ? '演出：速い' : '演出：ふつう'; }), btn('遊び方', showHelp), btn(flatView() ? '盤面：平面（かるい）' : '盤面：立体', () => { closeSheet(); switchView(); }),
       url && btn('招待リンクをコピー', async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(url); b.textContent = 'コピーしました'; } catch { b.textContent = url; } }), btn('ホームへ', goHome)),
     h('p', { className: 'note' }, game.local ? '途中の対戦はこの端末に保存され、ホームから続きを遊べます。' : 'ホームへ戻っても、同じリンクを開けば続きから遊べます。'),
     h('h3', {}, 'これまでの出来事'), h('div', { className: 'log' }, game.feed.map((t) => h('div', {}, t))), btn('閉じる', closeSheet));
 });
-$('goal').addEventListener('click', () => board.focus(game.s.goal));
-$('see-goal').addEventListener('click', () => board.focus(game.s.goal));
-$('see-me').addEventListener('click', () => board.focus(game.s.players[game.s.turn].at));
-$('see-all').addEventListener('click', () => board.showAll());
+$('goal').addEventListener('click', () => board?.focus(game.s.goal));
+$('see-goal').addEventListener('click', () => board?.focus(game.s.goal));
+$('see-me').addEventListener('click', () => board?.focus(trail?.key === trailKey() ? trail.path.at(-1) : game.s.players[game.s.turn].at));
+$('see-all').addEventListener('click', () => board?.showAll());
 setInterval(() => { if (game && !busy && !myTurn() && !$('game').hidden && game.s.step !== 'over') panel(); }, 5000);
 
 // 対戦中に再読み込みしても、そのまま席に戻る

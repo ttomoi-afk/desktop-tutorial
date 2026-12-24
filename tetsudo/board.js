@@ -1,193 +1,270 @@
-// board.js — 路線図の表示（SVG）。描画・拡大縮小・駒の移動を受け持つ。
-import { BOARD, LINES, TRACKS } from './map.js';
+// board.js — 盤面の立体表示（three.js / WebGL）。カメラ、光と影、駒の動き、指とマウスの操作を受け持つ。
+// 立体の形は models.js、地形や線路の組み立ては world.js。駅名の札は、上に重ねた canvas（signs）に描く。
+import * as T from './vendor/three.js';
+import { BOARD, TRACKS, headingOf, wayOf } from './map.js';
+import { Mold, colorNames } from './mold.js';
+import { ARROW, DECK_Y, FLAG_POLE, PEST_BODY, STATION_ROOF, TRAIN, WHEEL, palette } from './models.js';
+import { CHUNK, CHUNKS, FLOOR, X0, X1, Y0, Y1, buildChunk, buildFarRails, buildWater, courseOf, rideHeight, stationAt, wheels } from './world.js';
+import { COLS, GUIDE, KY, ROWS, labels } from './layout.js';
 
-const NS = 'http://www.w3.org/2000/svg';
-const el = (tag, attrs = {}, parent) => {
-  const e = document.createElementNS(NS, tag);
-  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
-  parent?.append(e);
-  return e;
-};
-const MARK = { plus: '＋', minus: '－', card: '★', shop: '店' };
-const W = Math.max(...BOARD.map((s) => s.x)), H = Math.max(...BOARD.map((s) => s.y));
-const FONT = 0.27, R = { city: 0.24, other: 0.2 };
-const radius = (s) => (s.kind === 'city' ? R.city : R.other);
+const INK = '#2b211d', FONT = '"M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Yu Gothic UI", sans-serif';
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const FOV = 28, TAN = Math.tan(FOV / 2 * Math.PI / 180), FAR = 13;                    // FAR: これより引くと、線路と駅を太い表示に切り替える
+const TOP = { plus: '#2f7fe0', minus: '#e5383b', card: '#f5b81f', shop: '#8a51c4', city: '#fffdf6' };
+const mix = (a, b, k) => a + (b - a) * k, unit = (v) => Math.min(1, Math.max(0, v)), ease = (t) => t * t * (3 - 2 * t);
+const trackOf = new Map(TRACKS.flatMap((t) => [[`${t.a}-${t.b}`, [t, 1]], [`${t.b}-${t.a}`, [t, -1]]]));
+const SHADES = [1, 0.95, 1.05, 0.9, 1, 1, 1, 1];
 
-// 駅名を、線路・駅・ほかの駅名となるべく重ならない位置に置く
-function placeLabels() {
-  const dots = [];
-  for (const t of TRACKS) {
-    const a = BOARD[t.a], b = BOARD[t.b], n = Math.ceil(Math.hypot(a.x - b.x, a.y - b.y) / 0.12);
-    for (let i = 0; i <= n; i++) dots.push([a.x + (b.x - a.x) * i / n, a.y + (b.y - a.y) * i / n]);
-  }
-  const boxes = [], out = [];
-  const order = [...BOARD].sort((a, b) => b.lines.length - a.lines.length || (b.kind === 'city') - (a.kind === 'city'));
-  for (const s of order) {
-    const w = [...s.name].length * FONT, r = radius(s) + 0.06, h = FONT;
-    const spots = [[0, -r - h / 2], [0, r + h / 2], [r + w / 2, 0], [-r - w / 2, 0],
-      [r * 0.7 + w / 2, -r * 0.7 - h / 3], [-r * 0.7 - w / 2, -r * 0.7 - h / 3], [r * 0.7 + w / 2, r * 0.7 + h / 3], [-r * 0.7 - w / 2, r * 0.7 + h / 3]];
-    let best = null;
-    spots.forEach(([dx, dy], i) => {
-      const x = s.x + dx, y = s.y + dy, l = x - w / 2, rr = x + w / 2, t = y - h / 2, b = y + h / 2;
-      let cost = i * 0.1;
-      for (const [px, py] of dots) if (px > l && px < rr && py > t && py < b) cost += 1;
-      for (const o of BOARD) if (o !== s && o.x + 0.2 > l && o.x - 0.2 < rr && o.y + 0.2 > t && o.y - 0.2 < b) cost += 6;
-      for (const o of boxes) { const ox = Math.min(rr, o[2]) - Math.max(l, o[0]), oy = Math.min(b, o[3]) - Math.max(t, o[1]); if (ox > 0 && oy > 0) cost += 4 + 20 * ox * oy; }
-      if (!best || cost < best.cost) best = { cost, x, y, box: [l, t, rr, b] };
-    });
-    boxes.push(best.box); out[s.id] = best;
-  }
-  return out;
+// 色の番号 → 色の表（256 × 8）。季節が変わったら、この表だけを書き換える
+function paint(tex, season, extra = {}) {
+  const pal = { ...palette(season), body: '#d7141a', pest: '#7d5ba6', ...extra }, d = tex.image.data;
+  colorNames().forEach((name, i) => { const v = parseInt((name[0] === '#' ? name : pal[name]).slice(1), 16); for (let r = 0; r < 8; r++) { const o = (r * 256 + i) * 4; for (let k = 0; k < 3; k++) d[o + k] = Math.min(255, ((v >> (16 - k * 8)) & 255) * SHADES[r]); d[o + 3] = 255; } });
+  tex.needsUpdate = true; return tex;
 }
+const chart = () => { const t = new T.DataTexture(new Uint8Array(256 * 8 * 4), 256, 8, T.RGBAFormat); t.colorSpace = T.SRGBColorSpace; t.magFilter = t.minFilter = T.NearestFilter; t.generateMipmaps = false; return t; };
+// Mold（位置・向き・色の番号）を、小さくまとめた頂点データにする
+function geometry(m) {
+  const n = m.count, g = new T.BufferGeometry(), normal = new Int8Array(n * 4), uv = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) normal[i * 4 + k] = Math.round(m.n[i * 3 + k] * 127); uv[i * 4] = m.c[i * 2]; uv[i * 4 + 1] = m.c[i * 2 + 1] * 32 + 16; }
+  g.setAttribute('position', new T.BufferAttribute(m.p.slice(0, n * 3), 3)); g.setAttribute('normal', new T.BufferAttribute(normal, 4, true)); g.setAttribute('uv', new T.BufferAttribute(uv, 4, true));
+  return g;
+}
+const picture = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t; };
 
-export function createBoard(svg, { onStation }) {
-  const root = el('g', {}, svg);
-  const gTracks = el('g', { class: 'tracks' }, root), gPath = el('g', {}, root), gStations = el('g', {}, root), gLabels = el('g', { class: 'labels' }, root),
-    gMarks = el('g', {}, root), gTokens = el('g', {}, root);
+export function createBoard(canvas, { onStation }) {
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });   // 使えない端末では例外になる
+  let dpr = Math.min(2, window.devicePixelRatio || 1);
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap; renderer.shadowMap.autoUpdate = false;
+  const signs = document.createElement('canvas'), ctx = signs.getContext('2d'); signs.className = 'signs'; signs.setAttribute('aria-hidden', 'true'); canvas.after(signs);
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(FOV, 1, 1, 100);
+  const sky = new T.HemisphereLight('#ffffff', '#c9b896', 1.75), sun = new T.DirectionalLight('#fff1d8', 2.15); scene.add(sky, sun, sun.target);
+  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.035; sun.shadow.intensity = 0.62;
+  const SUN = new T.Vector3(-0.62, 1.05, 0.34).normalize();
 
-  for (const t of TRACKS) {
-    const a = BOARD[t.a], b = BOARD[t.b], len = Math.hypot(b.x - a.x, b.y - a.y), nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len;
-    const colors = [...new Set(t.lines.map((l) => LINES[l][1]))], w = colors.length > 2 ? 0.085 : 0.12;
-    colors.forEach((c, i) => {
-      const off = (i - (colors.length - 1) / 2) * w;
-      el('line', { x1: a.x + nx * off, y1: a.y + ny * off, x2: b.x + nx * off, y2: b.y + ny * off, stroke: c, 'stroke-width': w }, gTracks);
-    });
-  }
-  const labels = placeLabels(), nodes = [];
-  for (const s of BOARD) {
-    const g = el('g', { class: `st k-${s.kind}`, transform: `translate(${s.x} ${s.y})`, 'data-id': s.id }, gStations);
-    el('circle', { r: 0.5, fill: 'transparent' }, g);  // 指で押しやすいように当たり判定を広げる
-    if (s.kind === 'city') el('rect', { class: 'cell', x: -R.city, y: -R.city, width: R.city * 2, height: R.city * 2, rx: 0.08 }, g);
-    else { el('circle', { class: 'cell', r: R.other }, g); el('text', { class: 'mark', y: 0.085 }, g).textContent = MARK[s.kind]; }
-    nodes[s.id] = g;
-    const t = el('text', { x: labels[s.id].x, y: labels[s.id].y + FONT * 0.36, 'font-size': FONT, class: s.kind === 'city' ? 'big' : '' }, gLabels);
-    t.textContent = s.name;
-  }
+  let season = '', owners = [];
+  const colors = chart(), solid = new T.MeshLambertMaterial({ map: colors });
+  const add = (geo, mat, cast = false, parent = scene) => { const m = new T.Mesh(geo, mat); m.castShadow = cast; m.receiveShadow = true; parent.add(m); return m; };
 
-  // ── 視点（中心 x, y と 1マスあたりの画素数 z）
-  const cam = { x: W / 2, y: H / 2, z: 40 };
-  let size = { w: 1, h: 1 }, anim = 0, pad = 0;        // pad: 下の操作パネルに隠れる高さ
-  const fitZoom = () => Math.min(size.w / (W + 2), (size.h - pad) / (H + 2));
-  function draw() {
-    const w = size.w / cam.z, h = size.h / cam.z, cy = cam.y + pad / 2 / cam.z;
-    svg.setAttribute('viewBox', `${cam.x - w / 2} ${cy - h / 2} ${w} ${h}`);
-    svg.classList.toggle('far', cam.z < 24);
+  // ── 動かないもの。見えている区画から順に組み立てる
+  const near = new T.Group(), far = new T.Group(), small = new T.Group(); scene.add(near, far, small);
+  const waiting = [...CHUNKS];
+  function build(limit) {
+    if (!waiting.length) return false;
+    const t0 = performance.now(); waiting.sort((a, b) => Math.hypot(b.x - cam.x, b.y - cam.y) - Math.hypot(a.x - cam.x, a.y - cam.y));
+    do {
+      const q = waiting.pop(), p = buildChunk(q); add(geometry(p.land), solid, true); if (Math.abs(q.x - lit.x) < lit.r + CHUNK && Math.abs(q.y - lit.y) < lit.r + CHUNK) renderer.shadowMap.needsUpdate = true;
+      if (p.near.count) add(geometry(p.near), solid, true, near); if (p.small.count) add(geometry(p.small), solid, true, small); if (p.big.count) add(geometry(p.big), solid, true);
+    } while (waiting.length && performance.now() - t0 < limit);
+    return true;
   }
-  function clamp() {
-    cam.z = Math.min(90, Math.max(fitZoom() * 0.9, cam.z));
-    cam.x = Math.min(W + 1, Math.max(-1, cam.x)); cam.y = Math.min(H + 1, Math.max(-1, cam.y));
-  }
-  function resize() { const r = svg.getBoundingClientRect(); size = { w: r.width || 1, h: r.height || 1 }; clamp(); draw(); }
-  function flyTo(x, y, z = cam.z, ms = 450) {
-    cancelAnimationFrame(anim);
-    const from = { ...cam }, t0 = performance.now(), to = { x, y, z };
-    if (!ms || document.hidden) { Object.assign(cam, to); clamp(); draw(); return; }
-    const tick = (now) => {
-      const t = Math.min(1, (now - t0) / ms), k = t * t * (3 - 2 * t);
-      for (const a of ['x', 'y', 'z']) cam[a] = from[a] + (to[a] - from[a]) * k;
-      clamp(); draw();
-      if (t < 1) anim = requestAnimationFrame(tick);
-    };
-    anim = requestAnimationFrame(tick);
-  }
+  add(geometry(buildFarRails()), solid, false, far);
+  const spinners = wheels.map(([x, y]) => { const m = add(geometry(WHEEL), solid); m.position.set(x, 0.98, y); return m; });
 
-  // ── 指とマウスの操作（1本で移動、2本で拡大）
-  const fingers = new Map(); let moved = 0;
-  const toMap = (px, py) => { const r = svg.getBoundingClientRect(); return [cam.x + (px - r.left - size.w / 2) / cam.z, cam.y + pad / 2 / cam.z + (py - r.top - size.h / 2) / cam.z]; };
-  const zoomAt = (px, py, k) => {
-    const [x, y] = toMap(px, py); cam.z *= k; clamp();
-    const [x2, y2] = toMap(px, py); cam.x += x - x2; cam.y += y - y2; clamp(); draw();
-  };
-  svg.addEventListener('pointerdown', (e) => { cancelAnimationFrame(anim); if (!fingers.size) moved = 0; fingers.set(e.pointerId, [e.clientX, e.clientY]); });
-  svg.addEventListener('pointermove', (e) => {
-    const old = fingers.get(e.pointerId); if (!old) return;
-    const others = [...fingers].filter(([id]) => id !== e.pointerId).map(([, p]) => p);
-    const dx = e.clientX - old[0], dy = e.clientY - old[1];
-    moved += Math.hypot(dx, dy);
-    if (moved > 6 && !svg.hasPointerCapture(e.pointerId)) svg.setPointerCapture(e.pointerId);
-    fingers.set(e.pointerId, [e.clientX, e.clientY]);
-    if (others.length) {
-      const o = others[0], before = Math.hypot(old[0] - o[0], old[1] - o[1]), after = Math.hypot(e.clientX - o[0], e.clientY - o[1]);
-      if (before > 0) zoomAt((e.clientX + o[0]) / 2, (e.clientY + o[1]) / 2, after / before);
-    } else if (moved > 6) { cam.x -= dx / cam.z; cam.y -= dy / cam.z; clamp(); draw(); }
+  // 物件の駅の屋根。独占した人の色に塗り替える
+  const cities = BOARD.filter((s) => s.kind === 'city'), M = new T.Matrix4(), Q = new T.Quaternion(), V = (x, y, z) => new T.Vector3(x, y, z);
+  const roofs = new T.InstancedMesh(geometry(STATION_ROOF), solid, cities.length), plates = new T.InstancedMesh(geometry(new Mold(40).box(1, 1, 1, 0, 0, 0, 'white')), solid, BOARD.length * 2);
+  cities.forEach((s, i) => { const a = stationAt(s); roofs.setMatrixAt(i, M.compose(V(a.x, a.y, a.z), Q, V(a.s, a.s, a.s))); }); roofs.castShadow = roofs.receiveShadow = true; near.add(roofs);
+  BOARD.forEach((s, i) => { plates.setMatrixAt(i * 2, M.compose(V(s.x, 0, s.y), Q, V(s.w * 2 + 1.3, 0.34, s.h * 2 + 1.3))); plates.setMatrixAt(i * 2 + 1, M.compose(V(s.x, 0.3, s.y), Q, V(s.w * 2 + 1, 0.12, s.h * 2 + 1))); plates.setColorAt(i * 2, new T.Color(INK)); });
+  far.add(plates);
+  function dress() { cities.forEach((s, i) => roofs.setColorAt(i, new T.Color(owners[s.id] || '#f08a24'))); BOARD.forEach((s, i) => plates.setColorAt(i * 2 + 1, new T.Color(owners[s.id] || TOP[s.kind]))); roofs.instanceColor.needsUpdate = plates.instanceColor.needsUpdate = true; }
+  dress(); roofs.computeBoundingSphere(); plates.computeBoundingSphere();
+
+  // 水面
+  const ripple = picture(512, 512, (c) => {
+    c.fillStyle = '#e3eef3'; c.fillRect(0, 0, 512, 512); c.strokeStyle = '#ffffff'; c.lineWidth = 7; c.lineCap = 'round';
+    for (let i = 0; i < 15; i++) { const x = (i * 197) % 512, y = (i * 131 + 40) % 512, w = 26 + (i * 37) % 26; for (const [a, b] of [[0, 0], [-512, 0], [0, -512], [-512, -512]]) { c.beginPath(); c.moveTo(x + a, y + b); c.quadraticCurveTo(x + a + w / 2, y + b - 14, x + a + w, y + b); c.quadraticCurveTo(x + a + w * 1.5, y + b + 14, x + a + w * 2, y + b); c.stroke(); } }
   });
-  for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, (e) => fingers.delete(e.pointerId));
-  svg.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
-  svg.addEventListener('click', (e) => { if (moved > 6) return; const g = e.target.closest?.('.st, .end'); if (g) onStation(Number(g.dataset.id)); });
-  new ResizeObserver(resize).observe(svg);
+  ripple.wrapS = ripple.wrapT = T.RepeatWrapping; ripple.anisotropy = 4;
+  {
+    const { pos, tint } = buildWater(), n = tint.length, g = new T.BufferGeometry(), uv = new Float32Array(n * 2), normal = new Float32Array(n * 3), color = new Float32Array(n * 3), a = new T.Color('#7fdcee'), b = new T.Color('#2f9ed6'), k = new T.Color();
+    for (let i = 0; i < n; i++) { uv[i * 2] = pos[i * 3] / 7; uv[i * 2 + 1] = pos[i * 3 + 2] / 7; normal[i * 3 + 1] = 1; k.copy(a).lerp(b, tint[i] ** 0.7); color.set([k.r, k.g, k.b], i * 3); }
+    g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('normal', new T.BufferAttribute(normal, 3)); g.setAttribute('uv', new T.BufferAttribute(uv, 2)); g.setAttribute('color', new T.BufferAttribute(color, 3));
+    add(g, new T.MeshLambertMaterial({ map: ripple, vertexColors: true }));
+  }
+  {                                                      // 盤の下に落ちる影
+    const soft = picture(256, 256, (c) => { const g = c.createRadialGradient(128, 128, 40, 128, 128, 128); g.addColorStop(0, 'rgb(30 60 90 / .5)'); g.addColorStop(1, 'rgb(30 60 90 / 0)'); c.fillStyle = g; c.fillRect(0, 0, 256, 256); });
+    const m = add(new T.PlaneGeometry((X1 - X0) * 1.3, (Y1 - Y0) * 1.36), new T.MeshBasicMaterial({ map: soft, transparent: true, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.set((X0 + X1) / 2 + 6, FLOOR - 0.6, (Y0 + Y1) / 2 + 4);
+  }
+
+  // ── 視点（中心 x, y と、1マスの画素数 z）
+  const cam = { x: COLS / 2, y: ROWS / 2, z: 34 };
+  let size = { w: 1, h: 1 }, pad = 0, fly = null, dist = 50;                          // pad: 下の操作パネルに隠れる高さ
+  const fitZoom = () => Math.min(size.w / (COLS + 4), (size.h - pad) / (ROWS * 0.98 + 6));
+  const clamp = () => { cam.z = Math.min(110, Math.max(fitZoom() * 0.92, cam.z)); cam.x = Math.min(COLS - 2, Math.max(1, cam.x)); cam.y = Math.min(ROWS - 1, Math.max(1, cam.y)); };
+  function aim() {
+    clamp(); const tilt = mix(66, 50, ease(unit((cam.z - 5) / 25))) * Math.PI / 180;    // 近づくほど低い目線にする
+    dist = size.h / (2 * TAN * cam.z); camera.aspect = size.w / size.h; camera.near = dist * 0.3; camera.far = dist * 2.4 + 30;
+    camera.position.set(cam.x, dist * Math.sin(tilt), cam.y + dist * Math.cos(tilt)); camera.lookAt(cam.x, 0, cam.y);
+    camera.setViewOffset(size.w, size.h, 0, pad / 2, size.w, size.h); camera.updateMatrixWorld();
+  }
+  const P = new T.Vector3();
+  const project = (x, y, z) => { P.set(x, y, z).applyMatrix4(camera.matrixWorldInverse); const depth = -P.z; P.applyMatrix4(camera.projectionMatrix); return [(P.x + 1) / 2 * size.w, (1 - P.y) / 2 * size.h, cam.z * dist / depth]; };   // 画面の位置と、そこでの1マスの画素数
+  function toMap(px, py) { const r = canvas.getBoundingClientRect(); P.set((px - r.left) / size.w * 2 - 1, 1 - (py - r.top) / size.h * 2, 0.5).unproject(camera).sub(camera.position); const k = (0.1 - camera.position.y) / P.y; return [camera.position.x + P.x * k, camera.position.z + P.z * k]; }
+  const lit = { x: 1e9, y: 0, r: 0 };                    // 影を作っている範囲。視点が外れたら作り直す
+  function light() {
+    const need = Math.max(size.w / cam.z, size.h / cam.z / 0.72) * 0.62 + 2, step = lit.r / 5;
+    if (need <= lit.r && need > lit.r / 2.2 && Math.hypot(cam.x - lit.x, cam.y - lit.y) < step) return;
+    lit.r = need * 1.3; lit.x = cam.x; lit.y = cam.y;
+    sun.target.position.set(lit.x, 0, lit.y); sun.position.copy(SUN).multiplyScalar(lit.r + 30).add(sun.target.position); sun.target.updateMatrixWorld();
+    const s = sun.shadow.camera; s.left = s.bottom = -lit.r; s.right = s.top = lit.r; s.near = 1; s.far = lit.r * 2 + 60; s.updateProjectionMatrix(); sun.shadow.normalBias = 0.02 + lit.r / 1200; renderer.shadowMap.needsUpdate = true;
+  }
 
   // ── 駒と印
-  const tokens = [];
-  const slot = (i, n) => (n < 2 ? [0, 0] : [[-0.22, -0.16], [0.22, -0.16], [-0.22, 0.2], [0.22, 0.2]][i]);
-  const put = (i, x, y) => tokens[i]?.g.setAttribute('transform', `translate(${x} ${y})`);
+  let tokens = [], front = 0, goal = -1, ends = null, trail = null, nexts = [];
+  const blob = picture(64, 64, (c) => { const g = c.createRadialGradient(32, 32, 6, 32, 32, 32); g.addColorStop(0, 'rgb(20 15 10 / .55)'); g.addColorStop(1, 'rgb(20 15 10 / 0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64); });
+  const blobMat = new T.MeshBasicMaterial({ map: blob, transparent: true, depthWrite: false }), trainGeo = geometry(TRAIN), pestGeo = geometry(PEST_BODY);
+  const pestMats = ['#7d5ba6', '#c0143c'].map((c) => { const t = chart(); return { t, c, m: new T.MeshLambertMaterial({ map: t }) }; });
+  const flag = new T.Group(), cloth = new T.PlaneGeometry(1.05, 0.66, 8, 1); cloth.translate(0.525, 0, 0);
+  add(geometry(FLAG_POLE), solid, false, flag); const flagCloth = add(cloth, new T.MeshLambertMaterial({ color: '#e3161d', side: T.DoubleSide }), false, flag); flagCloth.position.set(0.03, 1.52, 0);
+  const halo = add(new T.TorusGeometry(0.5, 0.045, 6, 40), new T.MeshBasicMaterial({ color: '#e3161d' })); halo.rotation.x = -Math.PI / 2; halo.receiveShadow = false;
+  const glow = picture(4, 64, (c) => { const g = c.createLinearGradient(0, 0, 0, 64); g.addColorStop(0, 'rgb(255 226 90 / 0)'); g.addColorStop(1, 'rgb(255 214 60 / .75)'); c.fillStyle = g; c.fillRect(0, 0, 4, 64); });
+  const beam = new T.Mesh(new T.CylinderGeometry(0.62, 0.5, 5, 24, 1, true), new T.MeshBasicMaterial({ map: glow, transparent: true, depthWrite: false, side: T.DoubleSide })); beam.renderOrder = 3; scene.add(flag, beam);
+  const shine = new T.MeshBasicMaterial({ color: '#ffd21f' }), shineRed = new T.MeshBasicMaterial({ color: '#e3161d' }), path3 = new T.MeshBasicMaterial({ color: '#ffd21f', transparent: true, opacity: 0.86 });
+  const arrowGeo = geometry(ARROW), arrowMat = new T.MeshLambertMaterial({ map: colors, emissive: '#5a4200' }), TURN = { right: 0, up: Math.PI / 2, left: Math.PI, down: -Math.PI / 2 }, STEP = { right: [1, 0], left: [-1, 0], up: [0, -1], down: [0, 1] };
+  const grown = () => Math.max(1, 15 / cam.z);           // 引いて見たときも、駒と印は小さくしすぎない
+  const slot = (i, n, s) => (n < 2 ? [0, 0.13] : n < 3 ? [[-0.2, 0.02], [0.2, 0.3]][i] : [[-0.32, -0.02], [0.32, -0.02], [-0.32, 0.32], [0.32, 0.32]][i]).map((v) => v * (s.w ? 1.25 : 1));
+  // 駅から駅への道のり。t: 0〜1 での位置・高さ・向き
+  const ride = (a, b) => { const [t, dir] = trackOf.get(`${a}-${b}`), c = courseOf(t); return { total: c.total, at(k) { const d = dir > 0 ? c.total * k : c.total * (1 - k), p = c.point(d), q = c.point(Math.min(c.total, Math.max(0, d + dir * 0.06))), o = c.point(Math.min(c.total, Math.max(0, d - dir * 0.06))); return { x: p[0], z: p[1], y: rideHeight(c, d), yaw: Math.atan2(-(q[1] - o[1]), q[0] - o[0]) }; } }; };
 
+  let clock = 0, last = 0, raf = 0, dirty = true, walking = 0, slowFrames = 0, quality = 2;
+  const wake = () => { dirty = true; if (!raf && !document.hidden) raf = requestAnimationFrame(frame); };
+  function frame(now) {
+    raf = 0; if (document.hidden) return;
+    const shown = canvas.clientWidth > 0, busy = fly || walking || fingers.size || waiting.length;
+    if (!shown) return;                                  // 盤面が出ていない間は止める（出たときに resize で再開）
+    if (!calm || busy || dirty) raf = requestAnimationFrame(frame);
+    if (!busy && !dirty && now - last < (cam.z < FAR ? 90 : 45)) return;                 // 何も動かしていないときは、水面や旗のためにゆっくり描く
+    const dt = Math.min(0.1, (now - last) / 1000); last = now; if (!calm) clock += dt; dirty = false;
+    if (fly) { const t = unit((now - fly.t0) / fly.ms), k = ease(t); for (const a of ['x', 'y', 'z']) cam[a] = mix(fly.from[a], fly.to[a], k); if (t >= 1) { fly = null; dirty = true; } }
+    if (walking && tokens[front]) { const me = tokens[front], k = 1 - Math.exp(-dt * 7); cam.x = mix(cam.x, me.x, k); cam.y = mix(cam.y, me.z, k); }
+    build(busy && !waiting.length ? 0 : 9); draw();
+    // 重い端末では、描く細かさを下げて動きを優先する
+    if ((fly || walking) && !waiting.length) { slowFrames = Math.max(0, slowFrames + (dt > 0.034 ? 1 : -0.6)); if (slowFrames > 14 && quality > 0) { quality--; slowFrames = 0; dpr = quality ? Math.min(dpr, 1.4) : 1; if (!quality) { sun.castShadow = false; } resize(); } }
+  }
+  function draw() {
+    aim(); light(); near.visible = cam.z >= FAR; far.visible = !near.visible; small.visible = cam.z >= 5.5;
+    const beat = calm ? 0.5 : (Math.sin(clock * 4) + 1) / 2, k = grown();
+    ripple.offset.set(clock * 0.012, Math.sin(clock * 0.3) * 0.02 + clock * 0.006); spinners.forEach((m, i) => { m.rotation.z = -clock * 0.28 + i; });
+    tokens.forEach((t, i) => {
+      const s = t.scale * k * 0.96; t.group.position.set(t.x, t.y, t.z); t.group.scale.setScalar(s); t.group.rotation.y = t.yaw;
+      t.pest.visible = !!t.curse; if (t.curse) { const big = t.curse === 'huge'; t.pest.material = pestMats[+big].m; const q = (big ? 1.15 : 0.85) * k * Math.max(0.8, t.scale); t.pest.scale.setScalar(q); t.pest.position.set(t.x + 0.42 * k, t.y + (0.52 + beat * 0.12) * k, t.z + 0.02); t.pest.rotation.y = 0.25 - beat * 0.4; }
+    });
+    flag.visible = halo.visible = beam.visible = goal >= 0;
+    if (goal >= 0) {
+      const s = BOARD[goal]; flag.position.set(s.x - (s.w + 0.36) * (k > 1 ? 0 : 1), DECK_Y, s.y - s.h - 0.3); flag.scale.setScalar(k * (s.h ? 1.3 : 1.1));
+      halo.position.set(s.x, 0.24, s.y); halo.scale.set((s.w * 2 + 1.75) * k + beat * 0.25, (s.h * 2 + 1.75) * k + beat * 0.25, k); beam.position.set(s.x, 2.5 * k, s.y); beam.scale.set(k * (s.w * 2 + 1), k, k * (s.h * 2 + 1)); beam.material.opacity = 0.55 + beat * 0.3;
+      const p = cloth.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setZ(i, Math.sin(x * 5 - clock * 6) * 0.09 * x); } p.needsUpdate = true; cloth.computeVertexNormals();
+    }
+    for (const n of nexts) { const [dx, dy] = STEP[n.dir], b = 0.05 + beat * 0.13, f = 1 + (k - 1) * 0.9; n.mesh.position.set(n.x + dx * b * f, 0.3 + beat * 0.05, n.z + dy * b * f); n.mesh.scale.setScalar(f * 1.05); }
+    if (ends) ends.position.y = 0.05 + beat * 0.07;
+    renderer.render(scene, camera); write();
+  }
+
+  // ── 上に重ねる文字: 駅名の札、駒の頭文字、画面の外にある目的地の方向
+  const stock = new Map();
+  function sign(id, l, px) {                             // 札の絵。大きさがほぼ同じ間は使い回す
+    const old = stock.get(id); if (old && Math.abs(old.px / px - 1) < 0.07) return old.c;
+    const c = old?.c || document.createElement('canvas'), u = px / l.size; c.width = Math.ceil(l.w * u) + 4; c.height = Math.ceil(l.h * u) + Math.ceil(px * 0.22) + 4; const g = c.getContext('2d'), w = l.w * u, h = l.h * u, r = h * 0.24;
+    const box = (y) => { g.beginPath(); g.roundRect(2, 2 + y, w, h, r); }; box(px * 0.15); g.fillStyle = 'rgb(60 40 25 / .75)'; g.fill(); box(0); g.fillStyle = '#fffdf7'; g.fill(); g.lineWidth = Math.max(1, px * 0.07); g.strokeStyle = 'rgb(60 40 25 / .8)'; g.stroke();
+    g.fillStyle = INK; g.font = `${l.big ? 800 : 500} ${px}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(BOARD[id].name, 2 + w / 2, 2 + h * 0.54); stock.set(id, { c, px }); return c;
+  }
+  function write() {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, size.w, size.h); const k = grown();
+    const heads = tokens.map((t) => { const s = t.scale, [x, y, q] = project(t.x, t.y + (0.98 + (1 - s) * 0.1) * k * s, t.z); return { t, x, y, r: Math.max(9, Math.min(15, 0.24 * q * k * Math.max(0.8, s))) }; });
+    const lead = (t) => tokens.length > 1 && t === tokens[front];
+    const keep = tokens.map((t) => { const [x, y, q] = project(t.x, t.y + 0.35 * k, t.z), a = 0.5 * q * k * t.scale; return [x - a, y - a * 0.9, x + a, y + a * 0.75]; }).concat(nexts.map((n) => { const [x, y, q] = project(n.mesh.position.x, 0.3, n.mesh.position.z), a = 0.3 * q * k; return [x - a, y - a, x + a, y + a]; })), hit = (b) => keep.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
+    const put = (id, l, x, y, px) => { const c = sign(id, l, Math.max(6, Math.round(px * dpr))), w = l.w * px / l.size, h = c.height / c.width * w, b = [x - w / 2, y - h / 2, x + w / 2, y + h / 2]; if (b[2] < 0 || b[0] > size.w || b[3] < 0 || b[1] > size.h) return; ctx.globalAlpha = hit(b) ? 0.3 : 1; ctx.drawImage(c, b[0], b[1], w, h); ctx.globalAlpha = 1; };
+    if (cam.z >= 15) {
+      for (const s of BOARD) { const l = labels[s.id]; if (cam.z < 24 && !l.big) continue; const [x, y, q] = project(l.x, 0.12, l.y / KY); if (x < -90 || y < -30 || x > size.w + 90 || y > size.h + 30) continue; put(s.id, l, x, y, l.size * q); }
+    } else {
+      const used = []; for (const id of [goal, ...GUIDE]) { if (id < 0) continue; const s = BOARD[id], n = [...s.name].length, l = { size: 11, w: n * 11 + 9, h: 16, big: true }, [x, y0] = project(s.x, 0, s.y), y = y0 + 15, b = [x - l.w / 2, y - 9, x + l.w / 2, y + 9]; if (used.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) continue; used.push(b); put(id, l, x, y, 11); }
+    }
+    for (const { t, x, y: y0, r: r0 } of heads.sort((a, b) => lead(a.t) - lead(b.t) || a.y - b.y)) { const r = r0 * (lead(t) ? 1.25 : 1), y = y0 - (lead(t) && !walking ? 3 + Math.abs(Math.sin(clock * 3)) * 5 : 0); ctx.beginPath(); ctx.moveTo(x - r * 0.42, y - r * 0.2); ctx.lineTo(x, y + r * 0.62); ctx.lineTo(x + r * 0.42, y - r * 0.2); ctx.fillStyle = t.color; ctx.fill(); ctx.beginPath(); ctx.arc(x, y - r * 0.75, r, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = r * 0.3; ctx.strokeStyle = t.color; ctx.stroke(); ctx.fillStyle = INK; ctx.font = `800 ${r * 1.15}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t.letter, x, y - r * 0.68); }
+    if (goal >= 0) {
+      const s = BOARD[goal], [x, y] = project(s.x, 0.2, s.y), bottom = size.h - pad, m = 26;
+      if (x < 0 || x > size.w || y < 0 || y > bottom) {
+        const cx = size.w / 2, cy = bottom / 2, a = Math.atan2(y - cy, x - cx), q = Math.min((cx - m) / Math.abs(Math.cos(a) || 1e-6), (cy - m) / Math.abs(Math.sin(a) || 1e-6)); ctx.save(); ctx.translate(cx + Math.cos(a) * q, cy + Math.sin(a) * q); ctx.rotate(a);
+        ctx.beginPath(); ctx.arc(0, 0, 15, 0.75, Math.PI * 2 - 0.75); ctx.lineTo(25, 0); ctx.closePath(); ctx.fillStyle = '#d7141a'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.rotate(-a); ctx.beginPath(); ctx.moveTo(-3, 8); ctx.lineTo(-3, -8); ctx.lineTo(8, -4); ctx.lineTo(-3, 0); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 2; ctx.stroke(); ctx.restore();
+      }
+    }
+  }
+
+  function resize() {
+    const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return; size = { w, h };
+    renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); signs.width = Math.round(w * dpr); signs.height = Math.round(h * dpr); stock.clear(); wake();
+  }
+  function flyTo(x, y, z = cam.z, ms = 500) { if (!ms || document.hidden || calm) { fly = null; Object.assign(cam, { x, y, z }); wake(); return; } fly = { from: { ...cam }, to: { x, y, z }, t0: performance.now(), ms }; wake(); }
+
+  // ── 指とマウスの操作（1本で移動、2本で拡大）
+  const fingers = new Map(); let dragged = 0;
+  const hold = (px, py, change) => { aim(); const a = toMap(px, py); change(); aim(); const b = toMap(px, py); cam.x += a[0] - b[0]; cam.y += a[1] - b[1]; wake(); };
+  canvas.addEventListener('pointerdown', (e) => { fly = null; if (!fingers.size) dragged = 0; fingers.set(e.pointerId, [e.clientX, e.clientY]); });
+  canvas.addEventListener('pointermove', (e) => {
+    const old = fingers.get(e.pointerId); if (!old) return;
+    const other = [...fingers].find(([id]) => id !== e.pointerId)?.[1], now = [e.clientX, e.clientY]; dragged += Math.hypot(now[0] - old[0], now[1] - old[1]); fingers.set(e.pointerId, now);
+    if (dragged > 6 && !canvas.hasPointerCapture(e.pointerId)) canvas.setPointerCapture(e.pointerId);
+    if (other) { const before = Math.hypot(old[0] - other[0], old[1] - other[1]), after = Math.hypot(now[0] - other[0], now[1] - other[1]); if (before > 0) hold((now[0] + other[0]) / 2, (now[1] + other[1]) / 2, () => { cam.z *= after / before; }); } else if (dragged > 6) { aim(); const a = toMap(...old), b = toMap(...now); cam.x += a[0] - b[0]; cam.y += a[1] - b[1]; wake(); }
+  });
+  for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, (e) => { fingers.delete(e.pointerId); });
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); fly = null; hold(e.clientX, e.clientY, () => { cam.z *= Math.exp(-e.deltaY * 0.0015); }); }, { passive: false });
+  canvas.addEventListener('click', (e) => {
+    if (dragged > 6) return; aim();
+    const r = canvas.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+    const arrow = nexts.map((n) => { const [x, y] = project(n.x, 0.35, n.z); return { id: n.id, d: Math.hypot(x - px, y - py) }; }).sort((a, b) => a.d - b.d)[0]; if (arrow && arrow.d < Math.max(20, cam.z * 0.5)) return onStation(arrow.id);
+    const [x, y] = toMap(e.clientX, e.clientY), reach = Math.max(0.3, 14 / cam.z); let best = null;
+    for (const s of BOARD) { const d = Math.hypot(Math.max(0, Math.abs(s.x - x) - s.w - 0.48), Math.max(0, Math.abs(s.y - y) - s.h - 0.48)); if (d < reach && (!best || d < best.d)) best = { d, id: s.id }; }
+    if (best) onStation(best.id);
+  });
+  new ResizeObserver(resize).observe(canvas); document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+  document.fonts?.ready.then(() => { stock.clear(); wake(); }); document.fonts?.addEventListener?.('loadingdone', () => { stock.clear(); wake(); });
+  canvas.addEventListener('webglcontextlost', (e) => e.preventDefault()); canvas.addEventListener('webglcontextrestored', () => { lit.r = 0; wake(); });
+  resize();
+
+  const drop = (list) => { for (const o of list) { o.removeFromParent(); o.geometry?.dispose(); } };
+  const seat = (t, id, i, n) => { const s = BOARD[id], [dx, dy] = slot(i, n, s); Object.assign(t, { x: s.x + dx, y: DECK_Y + 0.01, z: s.y + dy + (s.h ? 0.55 : 0), scale: (n > 2 ? 0.66 : n > 1 ? 0.76 : 0.92) * (s.w ? 1.2 : 1), yaw: Math.cos(t.yaw) < -0.1 ? Math.PI + 0.42 : -0.42 }); };
+  let lines3 = [];
   return {
     setPlayers(players) {
-      gTokens.replaceChildren(); tokens.length = 0;
-      players.forEach((p, i) => {
-        const g = el('g', { class: 'token' }, gTokens);
-        el('path', { d: 'M-.23 -.62h.46a.12 .12 0 0 1 .12 .12v.38a.12 .12 0 0 1 -.12 .12h-.12l-.11 .16l-.11 -.16h-.12a.12 .12 0 0 1 -.12 -.12v-.38a.12 .12 0 0 1 .12 -.12z', fill: p.color, stroke: '#fff', 'stroke-width': 0.05 }, g);
-        el('text', { y: -0.2, 'font-size': 0.34 }, g).textContent = [...p.name][0] || '?';
-        const pest = el('g', { class: 'pest', transform: 'translate(.36 -.62) scale(.0105)' }, g);
-        pest.innerHTML = PEST;
-        tokens[i] = { g, pest };
+      for (const t of tokens) { t.group.removeFromParent(); t.pest.removeFromParent(); t.colors.dispose(); }
+      tokens = players.map((q) => {
+        const tex = paint(chart(), season || 'spring', { body: q.color }), group = new T.Group(), train = add(trainGeo, new T.MeshLambertMaterial({ map: tex }), false, group), shade = new T.Mesh(new T.PlaneGeometry(1.5, 0.75), blobMat); train.receiveShadow = false; shade.rotation.x = -Math.PI / 2; shade.position.y = 0.012; shade.renderOrder = 1; group.add(shade); scene.add(group);
+        const pest = add(pestGeo, pestMats[0].m); pest.visible = false; pest.receiveShadow = false; return { x: 0, y: DECK_Y, z: 0, yaw: -0.42, scale: 1, color: q.color, letter: [...q.name][0] || '?', group, pest, colors: tex, curse: '' };
       });
     },
-    // 状態に合わせて駒・目的地・持ち主の色を描き直す
-    sync(s) {
-      const byPlace = new Map();
-      s.players.forEach((p, i) => byPlace.set(p.at, [...(byPlace.get(p.at) || []), i]));
-      for (const [at, ids] of byPlace) ids.forEach((i, k) => { const [dx, dy] = slot(k, ids.length); put(i, BOARD[at].x + dx, BOARD[at].y + dy); });
-      s.players.forEach((_, i) => { tokens[i].pest.style.display = s.pest?.on === i ? '' : 'none'; tokens[i].pest.classList.toggle('huge', !!s.pest?.big); });
-      gTokens.append(tokens[s.turn].g);                // 手番の人をいちばん手前に
+    setSeason(name) { if (season === name) return; season = name; paint(colors, name); pestMats.forEach((p) => paint(p.t, name, { pest: p.c })); tokens.forEach((t) => paint(t.colors, name, { body: t.color })); wake(); },
+    // 状態に合わせて駒を置く。here を渡すと、手番の人だけその駅に置く（1マスずつ進めている途中）
+    sync(s, here) {
+      const byPlace = new Map(); s.players.forEach((q, i) => { const id = i === s.turn && here != null ? here : q.at; byPlace.set(id, [...(byPlace.get(id) || []), i]); });
+      for (const [id, list] of byPlace) list.forEach((i, n) => seat(tokens[i], id, n, list.length));
+      tokens.forEach((t, i) => { t.curse = s.pest?.on === i ? (s.pest.big ? 'huge' : 'pest') : ''; }); front = s.turn; wake();
     },
-    setGoal(id) {
-      gMarks.querySelector('.goal')?.remove();
-      const g = el('g', { class: 'goal', transform: `translate(${BOARD[id].x} ${BOARD[id].y})` }, gMarks);
-      el('circle', { class: 'ring', r: 0.42 }, g);
-      el('path', { d: 'M0 -.2V-1.15M0 -1.15L.62 -.93L0 -.7Z', class: 'flag' }, g);
-    },
-    setOwners(colorAt) { nodes.forEach((g, id) => { const c = colorAt(id); g.querySelector('.cell').style.fill = c || ''; }); },
-    // 止まれる駅の印。selected なら、そこまでの道も描く
-    setEnds(ids, selected, path) {
-      gMarks.querySelectorAll('.end').forEach((e) => e.remove()); gPath.replaceChildren();
-      if (path) el('polyline', { class: 'route', points: path.map((i) => `${BOARD[i].x},${BOARD[i].y}`).join(' ') }, gPath);
-      for (const id of ids) {
-        const g = el('g', { class: `end${id === selected ? ' on' : ''}`, 'data-id': id, transform: `translate(${BOARD[id].x} ${BOARD[id].y})` }, gMarks);
-        el('circle', { r: 0.5, fill: 'transparent' }, g); el('circle', { class: 'ring', r: 0.36 }, g);
-      }
+    setGoal(id) { goal = id; wake(); },
+    setOwners(colorAt) { const now = BOARD.map((s) => colorAt(s.id) || ''); if (now.some((x, i) => x !== (owners[i] || ''))) { owners = now; dress(); wake(); } },
+    // 止まれる駅の印、歩いてきた道、次に進める向きの矢印
+    setMarks({ stops = [], path = null, ways = [] } = {}) {
+      drop(lines3); lines3 = []; for (const n of nexts) n.mesh.removeFromParent(); ends = null;
+      const frameOf = (ids, mat) => { if (!ids.length) return; const m = new Mold(400); for (const id of ids) { const s = BOARD[id], w = s.w * 2 + 1.16, h = s.h * 2 + 1.16, t = 0.1; for (const q of [-1, 1]) { m.box(w, 0.1, t, s.x, DECK_Y - 0.04, s.y + q * (h - t) / 2, 'white'); m.box(t, 0.1, h, s.x + q * (w - t) / 2, DECK_Y - 0.04, s.y, 'white'); } } const o = new T.Mesh(geometry(m), mat); group.add(o); lines3.push(o); };
+      const group = new T.Group(); if (stops.length) { frameOf(stops.filter((i) => i !== goal), shine); frameOf(stops.filter((i) => i === goal), shineRed); scene.add(group); lines3.push(group); ends = group; }
+      trail = path;
+      if (trail?.length > 1) { const m = new Mold(600); for (let i = 1; i < trail.length; i++) { const r = ride(trail[i - 1], trail[i]), n = Math.max(2, Math.ceil(r.total / 0.2)); let a = r.at(0); for (let j = 1; j <= n; j++) { const b = r.at(j / n), side = (q, o) => [q.x - Math.sin(q.yaw) * o * -1, q.y + 0.03, q.z + Math.cos(q.yaw) * o]; m.quad(side(a, 0.2), side(b, 0.2), side(b, -0.2), side(a, -0.2), 'white'); a = b; } } const o = new T.Mesh(geometry(m), path3.clone()); o.material.side = T.DoubleSide; scene.add(o); lines3.push(o); }
+      nexts = ways.map((id) => { const from = path.at(-1), dir = headingOf(from, id), s = BOARD[from], [dx, dy] = STEP[dir], [x, y] = wayOf(from, id)[0], mesh = add(arrowGeo, arrowMat); mesh.rotation.y = TURN[dir]; mesh.receiveShadow = false; return { id, dir, mesh, x: dx ? s.x + dx * (s.w + 0.98) : x, z: dy ? s.y + dy * (s.h + 0.98) : y }; });
+      wake();
     },
     async walk(i, path, ms) {
-      const step = Math.min(ms, 2200 / path.length);
-      gTokens.append(tokens[i].g);
-      for (let k = 1; k < path.length; k++) {
-        const a = BOARD[path[k - 1]], b = BOARD[path[k]], t0 = performance.now();
-        await new Promise((done) => {
-          const tick = (now) => {
-            const t = Math.min(1, (now - t0) / step);
-            const x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t - Math.sin(t * Math.PI) * 0.12;
-            put(i, x, y);
-            cam.x += (x - cam.x) * 0.12; cam.y += (y - cam.y) * 0.12; draw();
-            if (t < 1 && !document.hidden) requestAnimationFrame(tick); else done();
-          };
-          requestAnimationFrame(tick);
-          if (document.hidden) done();
-        });
+      const step = Math.min(ms, 2600 / path.length), me = tokens[i]; front = i; fly = null; me.scale = 0.92; walking++; wake();
+      for (let n = 1; n < path.length; n++) {
+        const r = ride(path[n - 1], path[n]), t0 = performance.now(), place = (k) => { const q = r.at(k); me.x = q.x; me.y = q.y - 0.01; me.z = q.z; const turn = Math.atan2(Math.sin(q.yaw - me.yaw), Math.cos(q.yaw - me.yaw)); me.yaw += turn * 0.45; };
+        await new Promise((done) => { const tick = (now) => { const k = unit((now - t0) / step); place(k); if (k < 1 && !document.hidden) requestAnimationFrame(tick); else { place(1); done(); } }; if (document.hidden) { place(1); done(); } else requestAnimationFrame(tick); });
       }
+      walking--; wake();
     },
-    setPad(px) { pad = px; draw(); },
-    focus(id, z = Math.max(cam.z, 44), ms) { flyTo(BOARD[id].x, BOARD[id].y, z, ms); },
-    showAll() { flyTo(W / 2, H / 2, fitZoom()); },
+    setPad(px) { if (pad !== px) { pad = px; wake(); } },
+    focus(id, z = Math.max(cam.z, size.w < 700 ? 36 : 46), ms) { flyTo(BOARD[id].x, BOARD[id].y, z, ms); },
+    showAll() { flyTo((COLS - 1) / 2, ROWS / 2 - 1, fitZoom(), 700); },
     // 何駅かが全部見えるように寄せる
-    frame(ids) {
-      const xs = ids.map((i) => BOARD[i].x), ys = ids.map((i) => BOARD[i].y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-      flyTo((x0 + x1) / 2, (y0 + y1) / 2, Math.min(56, size.w / (x1 - x0 + 2.6), (size.h - pad) / (y1 - y0 + 3)));
-    },
+    frame(ids) { const xs = ids.map((i) => BOARD[i].x), ys = ids.map((i) => BOARD[i].y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys); flyTo((x0 + x1) / 2, (y0 + y1) / 2, Math.min(size.w < 700 ? 36 : 46, Math.max(15, Math.min(size.w / (x1 - x0 + 4), (size.h - pad) / ((y1 - y0) * 0.8 + 4))))); },
+    look(x, y, z) { fly = null; Object.assign(cam, { x, y, z }); wake(); },
+    ready: () => !waiting.length,
+    dispose() { cancelAnimationFrame(raf); raf = -1; waiting.length = 0; signs.remove(); renderer.dispose(); renderer.forceContextLoss(); },
   };
 }
-
-// 妨害キャラ「スカンピン」— 口の開いた空っぽのがま口（100×100）
-export const PEST = `<path d="M14 40C4 66 14 94 50 94S96 66 86 40Z" fill="var(--pest)"/><path d="M12 40Q50 4 88 40Q50 54 12 40Z" fill="#2a2333"/>
-<path d="M12 40Q50 4 88 40" fill="none" stroke="#e8b83a" stroke-width="7" stroke-linecap="round"/><path d="M12 40Q50 56 88 40" fill="none" stroke="#e8b83a" stroke-width="7" stroke-linecap="round"/>
-<circle cx="50" cy="16" r="7" fill="#e8b83a"/><circle cx="36" cy="66" r="9" fill="#fff"/><circle cx="64" cy="66" r="9" fill="#fff"/><circle cx="38" cy="68" r="4.5" fill="#2a2333"/><circle cx="62" cy="68" r="4.5" fill="#2a2333"/>
-<path d="M40 84Q50 77 60 84" fill="none" stroke="#2a2333" stroke-width="4" stroke-linecap="round"/>`;
