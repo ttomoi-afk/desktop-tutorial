@@ -4,10 +4,13 @@
 //   同じ順で与えれば、どの端末でも必ず同じ結果になる（オンライン対戦はこの性質に頼っている）。
 // 金額の単位は万円。
 
+import { CARDS } from './cards.js';
 import { BOARD, CITY_IDS, DEEDS, deedsAt, distancesFrom, idOf } from './map.js';
 
+export { CARDS };
+
 // ルールや盤面を変えて、途中の部屋と計算が合わなくなるときは必ず上げる
-export const VERSION = 2;
+export const VERSION = 3;
 
 export const RULES = {
   startCash: 10000,
@@ -18,24 +21,22 @@ export const RULES = {
   yearScale: (year) => 1 + 0.5 * (year - 1),          // 年ごとの金額の伸び
   sellRate: 0.8,                                      // 借金の穴埋めで手放すときの値段
   goalNear: 8, goalFar: 26,                           // 目的地: 全員から8駅以上、平均26駅以内
-  bigAfter: 3, bigChance: 0.12, bigTurns: [3, 5],     // 妨害キャラの変身
-  stock: 4,                                           // カード売り場に並ぶ枚数
+  formAfter: 3, formChance: 0.18, formTurns: [3, 5],  // 貧乏神の変身
+  stormReach: 8,                                      // つむじ風が届くマス数
+  stock: 5,                                           // カード売り場に並ぶ枚数
+  bill: 1000,                                         // 請求書1枚が毎月取る金額
 };
 
-// weight はカードマスでの出やすさ。dice は移動カード（サイコロの代わりに使う）
-export const CARDS = {
-  d2:    { name: '快速きっぷ',       price: 3000,  weight: 6, dice: 2, text: 'サイコロを2個振る' },
-  d3:    { name: '急行きっぷ',       price: 8000,  weight: 4, dice: 3, text: 'サイコロを3個振る' },
-  d4:    { name: '超特急きっぷ',     price: 20000, weight: 2, dice: 4, text: 'サイコロを4個振る' },
-  warp:  { name: 'おまかせ便',       price: 5000,  weight: 3, move: true, text: 'どこかの物件駅へ飛ぶ' },
-  pick:  { name: 'ねらい目サイコロ', price: 10000, weight: 3, move: true, needs: 'number', text: '1〜6の好きな目で進む' },
-  guard: { name: 'お守り',           price: 10000, weight: 2, passive: true, text: '持っていると、大スカンピンの悪さを1回防ぐ' },
-  half:  { name: '半額クーポン',     price: 8000,  weight: 2, text: '次に買う物件のうち、いちばん高い1件が半額になる' },
-  slow:  { name: 'のろのろ運転',     price: 6000,  weight: 3, needs: 'player', text: '相手1人の次のサイコロが、どれも1〜3になる' },
-  block: { name: '通行止め',         price: 6000,  weight: 2, text: '今いる駅を、自分の次の番まで、ほかの人が通れなくする' },
-  swap:  { name: 'カード交換会',     price: 8000,  weight: 1, needs: 'player', text: '相手1人と手持ちのカードをすべて入れ替える' },
-};
 const DECK = Object.keys(CARDS).flatMap((c) => Array(CARDS[c].weight).fill(c));
+const GOODS = Object.keys(CARDS).filter((c) => CARDS[c].price > 0), RIDES = GOODS.filter((c) => CARDS[c].dice);
+
+// 貧乏神の姿。weight は変身先の選ばれやすさ
+export const FORMS = {
+  normal: { name: '貧乏神' },
+  chibi:  { name: 'ちび貧乏神', weight: 3 },
+  big:    { name: '大貧乏神', weight: 5 },
+  storm:  { name: 'つむじ風の貧乏神', weight: 3 },
+};
 
 export const seasonOf = (month) => (month >= 6 && month <= 8 ? 'summer' : month === 12 || month <= 2 ? 'winter' : 'other');
 const SEASON = { summer: { plus: 2, minus: 0.5 }, winter: { plus: 0.5, minus: 2 }, other: { plus: 1, minus: 1 } };
@@ -66,16 +67,16 @@ function ways(blocked, at, from) {
   return ahead.length ? ahead : open;
 }
 export const nextSteps = (s, p, path) => ways(blockedFor(s, p), path[path.length - 1], path[path.length - 2] ?? -1);
-// 妨害キャラが付いている人が、いまほかの人のいる駅 → その人の席
+// 貧乏神が付いている人が、いまほかの人のいる駅 → その人の席
 function rivalsAt(s, p) {
   const here = new Map();
-  if (s.pest?.on === p) s.players.forEach((q, i) => { if (i !== p && !here.has(q.at)) here.set(q.at, i); });
+  if (s.pest?.on === p) for (let k = 1; k < s.players.length; k++) { const i = (p + k) % s.players.length, q = s.players[i]; if (!here.has(q.at)) here.set(q.at, i); }
   return here;
 }
 const metOn = (here, path) => { const at = path.slice(1).find((x) => here.has(x)); return at == null ? -1 : here.get(at); };
 
 // n マスちょうど進んで止まれる駅と、そこまでの道。path はすでに歩いた道（省略時は今いる駅から）。
-// 妨害キャラが付いている人は、だれかとすれ違える道を優先する。
+// 貧乏神が付いている人は、だれかとすれ違える道を優先する。
 export function destinations(s, p, n, path = [s.players[p].at]) {
   const blocked = blockedFor(s, p), here = rivalsAt(s, p);
   let states = [{ at: path[path.length - 1], from: path[path.length - 2] ?? -1, met: metOn(here, path), prev: null }];
@@ -109,10 +110,11 @@ export function newGame({ seed, years, players }) {
   const s = {
     v: VERSION, rng: seed | 0, years, year: 1, month: 4, turn: 0, count: 0,
     step: 'act', used: false, steps: 0, stock: [],
-    players: players.map((p) => ({ name: p.name, color: p.color, cpu: p.cpu || 0, at: RULES.startAt, cash: RULES.startCash, cards: [], slow: false, half: false })),
-    owner: Array(DEEDS.length).fill(-1), goal: -1, pest: null, blocks: [], history: [],
+    players: players.map((p) => ({ name: p.name, color: p.color, cpu: p.cpu || 0, at: RULES.startAt, cash: RULES.startCash, cards: [], pace: null, sale: 0, rest: 0, sealed: 0, safe: 0 })),
+    owner: Array(DEEDS.length).fill(-1), goal: -1, pest: null, aim: -1, blocks: [], history: [],
   };
   newGoal(s, []);
+  for (const q of s.players) q.cards.push('d2', pick(s, DECK), pick(s, DECK));
   return s;
 }
 
@@ -129,73 +131,99 @@ function newGoal(s, ev) {
   ev.push({ k: 'goal', at: s.goal });
 }
 
+const spend = (q, c) => { const i = q.cards.indexOf(c); if (i < 0) return false; q.cards.splice(i, 1); return true; };
 const giveCard = (s, p, c) => { const hand = s.players[p].cards; if (hand.length >= RULES.handMax) return false; hand.push(c); return true; };
+
+// 貧乏神を from から to へ移す
+function passPest(s, ev, from, to) { s.pest.on = to; ev.push({ k: 'pestMove', from, p: to, form: s.pest.form }); }
+function fly(s, ev, p, at) { s.players[p].at = at; ev.push({ k: 'fly', p, at }); }
 
 function land(s, ev) {
   const p = s.turn, me = s.players[p], cell = BOARD[me.at], scale = RULES.yearScale(s.year);
   if (me.at === s.goal) {
-    const amount = RULES.grant(s.year);
+    const base = RULES.grant(s.year), twice = spend(me, 'twice'), amount = base * (twice ? 2 : 1);
     me.cash += amount;
-    ev.push({ k: 'arrive', p, at: me.at, amount });
+    ev.push({ k: 'arrive', p, at: me.at, amount, twice });
+    s.players.forEach((q, i) => { if (i !== p && spend(q, 'share')) { q.cash += base; ev.push({ k: 'share', p: i, amount: base }); } });
     if (s.players.length > 1) {
       const dist = distancesFrom(s.goal);
       const far = s.players.map((_, i) => i).filter((i) => i !== p)
         .sort((a, b) => dist[s.players[b].at] - dist[s.players[a].at] || assetsOf(s, b) - assetsOf(s, a) || a - b)[0];
-      s.pest = { age: 0, big: 0, ...s.pest, on: far };
-      ev.push({ k: 'pestOn', p: far, big: s.pest.big > 0 });
+      s.pest = { age: 0, form: 'normal', left: 0, ...s.pest, on: far };
+      ev.push({ k: 'pestOn', p: far, form: s.pest.form });
     }
     newGoal(s, ev);
   }
-  if (cell.kind === 'plus' || cell.kind === 'minus') {
+  const lucky = cell.kind === 'minus' && me.safe > 0;
+  if (!lucky && (cell.kind === 'plus' || cell.kind === 'minus')) {
     const amount = Math.round(int(s, ...RULES[cell.kind]) * SEASON[seasonOf(s.month)][cell.kind] * scale / 100) * 100;
     me.cash += cell.kind === 'plus' ? amount : -amount;
     ev.push({ k: cell.kind, p, amount });
   }
-  if (cell.kind === 'card') {
+  if (cell.kind === 'card' || lucky) {
     const card = pick(s, DECK);
     ev.push({ k: 'card', p, card, full: !giveCard(s, p, card) });
   }
   if (cell.kind === 'city' && deedsAt[me.at].some((id) => s.owner[id] < 0)) { s.step = 'city'; return; }
   if (cell.kind === 'shop') {
     s.stock = [];
-    const kinds = Object.keys(CARDS);
-    while (s.stock.length < RULES.stock) { const c = pick(s, kinds); if (!s.stock.includes(c)) s.stock.push(c); }
+    s.stock.push(pick(s, RIDES));                       // 進むカードは必ず1つ並ぶ
+    while (s.stock.length < RULES.stock) { const c = pick(s, GOODS); if (!s.stock.includes(c)) s.stock.push(c); }
     s.step = 'shop';
     return;
   }
   endTurn(s, ev);
 }
 
+// 貧乏神の悪さ。姿ごとの [悪さ, 出やすさ, いま起こせるか] から1つ選ぶ
 function mischief(s, ev) {
-  const p = s.turn, me = s.players[p], pest = s.pest, big = pest.big > 0, scale = RULES.yearScale(s.year);
-  const mine = deedsOf(s, p).map((d) => d.id), r = rand(s);
-  const say = (what, more) => ev.push({ k: 'pest', p, big, what, ...more });
-  const lose = (lo, hi) => { const amount = Math.round(int(s, lo, hi) * scale / 100) * 100; me.cash -= amount; say('cash', { amount }); };
-  if (big && me.cards.includes('guard')) {
-    me.cards.splice(me.cards.indexOf('guard'), 1); say('guard');
-  } else if (big) {
-    if (r < 0.5) lose(10000, 30000);
-    else if (r < 0.8 && mine.length) {
-      const gone = [];
-      for (let i = 0; i < 2 && mine.length; i++) gone.push(mine.splice(int(s, 0, mine.length - 1), 1)[0]);
-      gone.forEach((id) => { s.owner[id] = -1; });
-      say('deeds', { ids: gone });
-    } else if (me.cards.length) { say('hand', { count: me.cards.length }); me.cards = []; } else say('none');
-  } else if (r < 0.4) lose(1000, 5000);
-  else if (r < 0.6 && mine.length) {
-    const id = pick(s, mine), amount = Math.round(DEEDS[id].price / 2);
-    s.owner[id] = -1; me.cash += amount; say('sell', { ids: [id], amount });
-  } else if (r >= 0.6 && r < 0.8 && me.cards.length) say('card', { card: me.cards.splice(int(s, 0, me.cards.length - 1), 1)[0] });
-  else say('none');
+  const p = s.turn, me = s.players[p], pest = s.pest, form = pest.form, scale = RULES.yearScale(s.year);
+  const mine = deedsOf(s, p).map((d) => d.id), others = s.players.map((_, i) => i).filter((i) => i !== p), room = me.cards.length < RULES.handMax;
+  const say = (what, more) => ev.push({ k: 'pest', p, form, what, ...more });
+  const lose = (amount) => { const a = Math.round(amount * scale / 100) * 100; me.cash -= a; return a; };
+  const near = distancesFrom(me.at), blown = DEEDS.filter((d) => s.owner[d.id] >= 0 && near[d.at] <= RULES.stormReach).map((d) => d.id);
+  const fancy = DEEDS.filter((d) => s.owner[d.id] < 0 && d.price <= 3000).map((d) => d.id);
+  const menu = {
+    normal: [['cash', 24, 1], ['sell', 13, mine.length], ['card', 12, me.cards.length], ['peddle', 12, room], ['deed', 6, fancy.length], ['lazy', 10, !me.pace], ['back', 10, 1], ['sneeze', 6, others.length], ['none', 7, 1]],
+    chibi: [['pocket', 7, 1], ['find', 3, room]],
+    big: [['dice', 40, 1], ['deeds', 25, mine.length], ['hand', 18, me.cards.length > 1], ['bills', 17, 1]],
+    storm: [['storm', 1, blown.length], ['calm', 0.0001, 1]],
+  }[form].filter((x) => x[2]);
+  let r = rand(s) * menu.reduce((a, x) => a + x[1], 0), what = menu[0][0];
+  for (const [name, w] of menu) { what = name; if ((r -= w) < 0) break; }
+  if ((form === 'big' || form === 'storm') && spend(me, 'guard')) say('guard');
+  else if (what === 'cash') say(what, { amount: lose(int(s, 1000, 5000)) });
+  else if (what === 'pocket') say(what, { amount: lose(int(s, 100, 500)) });
+  else if (what === 'sell') { const id = pick(s, mine), amount = Math.round(DEEDS[id].price / 2); s.owner[id] = -1; me.cash += amount; say(what, { ids: [id], amount }); }
+  else if (what === 'card') say(what, { card: me.cards.splice(int(s, 0, me.cards.length - 1), 1)[0] });
+  else if (what === 'peddle') { const card = pick(s, DECK.filter((c) => CARDS[c].price <= 5000)), amount = CARDS[card].price * 2; me.cards.push(card); me.cash -= amount; say(what, { card, amount }); }
+  else if (what === 'deed') { const id = pick(s, fancy), amount = DEEDS[id].price * 3; s.owner[id] = p; me.cash -= amount; say(what, { ids: [id], amount }); }
+  else if (what === 'lazy') { me.pace = { max: 2, left: 1 }; say(what); }
+  else if (what === 'back') {
+    const dist = distancesFrom(s.goal), shut = blockedFor(s, p), path = [me.at], n = int(s, 1, 6);
+    while (path.length <= n) { const on = BOARD[path.at(-1)].next.filter((x) => dist[x] > dist[path.at(-1)] && !shut.has(x)); if (!on.length) break; path.push(pick(s, on)); }
+    say(path.length > 1 ? 'back' : 'none', { path }); me.at = path.at(-1);
+  } else if (what === 'sneeze') { const q = pick(s, others), dist = distancesFrom(s.goal); say(what, { q }); fly(s, ev, q, pick(s, BOARD.filter((b) => dist[b.id] >= 2 && dist[b.id] <= 5).map((b) => b.id))); }
+  else if (what === 'find') { const card = pick(s, DECK); me.cards.push(card); say(what, { card }); }
+  else if (what === 'dice') { const dice = Array.from({ length: 5 }, () => int(s, 1, 6)); say(what, { dice, amount: lose(1000 * dice.reduce((a, b) => a + b)) }); }
+  else if (what === 'deeds') { const ids = take(s, mine, 2); ids.forEach((id) => { s.owner[id] = -1; }); say(what, { ids }); }
+  else if (what === 'hand') { say(what, { count: me.cards.length }); me.cards = []; }
+  else if (what === 'bills') { for (let i = 0; i < 3; i++) { if (me.cards.length >= RULES.handMax) me.cards.splice(int(s, 0, me.cards.length - 1), 1); me.cards.push('bill'); } say(what); }
+  else if (what === 'storm') { const ids = take(s, blown, 3), hit = [...new Set(ids.map((id) => s.owner[id]))]; ids.forEach((id) => { s.owner[id] = -1; }); say(what, { ids, hit }); }
+  else say(what);
 
   pest.age++;
-  if (big) { pest.big--; if (!pest.big) { pest.age = 0; ev.push({ k: 'pestCalm', p }); } }
-  else if (pest.age > RULES.bigAfter && rand(s) < RULES.bigChance) { pest.big = int(s, ...RULES.bigTurns); ev.push({ k: 'pestBig', p }); }
+  if (form !== 'normal') { if (!--pest.left) { pest.form = 'normal'; pest.age = 0; ev.push({ k: 'pestCalm', p, form }); } }
+  else if (pest.age > RULES.formAfter && rand(s) < RULES.formChance) transform(s, ev, pick(s, Object.keys(FORMS).flatMap((f) => Array(FORMS[f].weight || 0).fill(f))));
 }
+const take = (s, list, n) => { const rest = [...list], out = []; while (out.length < n && rest.length) out.push(rest.splice(int(s, 0, rest.length - 1), 1)[0]); return out; };
+function transform(s, ev, form) { s.pest.form = form; s.pest.left = int(s, ...RULES.formTurns); ev.push({ k: 'pestForm', p: s.pest.on, form }); }
 
 function endTurn(s, ev) {
   const p = s.turn, me = s.players[p];
   if (s.pest?.on === p) mischief(s, ev);
+  const bills = me.cards.filter((c) => c === 'bill').length;
+  if (bills) { const amount = Math.round(bills * RULES.bill * RULES.yearScale(s.year)); me.cash -= amount; ev.push({ k: 'bill', p, count: bills, amount }); }
   if (me.cash < 0) {
     const ids = [];
     for (const d of deedsOf(s, p).sort((a, b) => a.price - b.price || a.id - b.id)) {
@@ -204,20 +232,27 @@ function endTurn(s, ev) {
     }
     ev.push({ k: 'debt', p, ids, left: Math.min(0, me.cash) });
   }
-  s.step = 'act'; s.used = false; s.steps = 0; s.stock = []; s.count++;
-  s.turn = (p + 1) % s.players.length;
-  if (s.turn === 0) {
-    if (s.month === 3) settle(s, ev);
-    if (s.step === 'over') return;
-    s.month = (s.month % 12) + 1;
-    ev.push({ k: 'month', month: s.month, year: s.year });
+  if (me.sealed) me.sealed--;
+  if (me.safe) me.safe--;
+  s.step = 'act'; s.used = false; s.steps = 0; s.stock = []; s.aim = -1;
+  for (;;) {                                            // 次の人へ。休みの人は飛ばす
+    s.count++; s.turn = (s.turn + 1) % s.players.length;
+    if (s.turn === 0) {
+      if (s.month === 3) settle(s, ev);
+      if (s.step === 'over') return;
+      s.month = (s.month % 12) + 1;
+      ev.push({ k: 'month', month: s.month, year: s.year });
+    }
+    s.blocks = s.blocks.filter((b) => b.by !== s.turn);
+    const next = s.players[s.turn];
+    if (!next.rest) return;
+    next.rest--; ev.push({ k: 'rest', p: s.turn });
   }
-  s.blocks = s.blocks.filter((b) => b.by !== s.turn);
 }
 
 function settle(s, ev) {
   const income = s.players.map((_, p) => incomeOf(s, p));
-  s.players.forEach((q, p) => { q.cash += income[p]; });
+  s.players.forEach((q, p) => { q.cash += income[p]; q.cards = q.cards.filter((c) => c !== 'bill'); });   // 請求書は決算で片付く
   const assets = s.players.map((_, p) => assetsOf(s, p)), order = ranking(s), last = s.year === s.years;
   s.history.push(assets);
   ev.push({ k: 'settle', year: s.year, income, assets, order });
@@ -230,17 +265,93 @@ function settle(s, ev) {
   s.year++;
 }
 
+// のろのろ・とことこなどの遅れを1回分使い、上限を返す（0 は「1マスだけ」、99 は遅れなし）
+function pace(me) { const q = me.pace; if (!q) return 99; if (!--q.left) me.pace = null; return q.max; }
 function roll(s, ev, count) {
-  const me = s.players[s.turn], max = me.slow ? 3 : 6;
+  const cap = pace(s.players[s.turn]), max = Math.min(6, cap || 6);
   const dice = Array.from({ length: count }, () => int(s, 1, max));
-  me.slow = false;
-  s.steps = dice.reduce((a, b) => a + b, 0);
+  s.steps = cap ? dice.reduce((a, b) => a + b, 0) : 1;
   s.step = 'move';
-  ev.push({ k: 'roll', p: s.turn, dice, slow: max === 3 });
+  ev.push({ k: 'roll', p: s.turn, dice, only: !cap });
+}
+
+// ── カード
+// えらべる便の行き先。局面だけから決まるので、使う前に画面で見せられる
+export function offers(s) {
+  const dice = { rng: s.rng ^ 0x3C6EF372 }, list = CITY_IDS.filter((id) => id !== s.goal && id !== s.players[s.turn].at);
+  return take(dice, list, 4);
+}
+// 物件ゆずって: 買い取れる物件
+export const grabbable = (s, p) => (deedsAt[s.players[p].at] || []).filter((id) => s.owner[id] >= 0 && s.owner[id] !== p && !isMonopoly(s, DEEDS[id].at));
+export const grabCost = (id) => DEEDS[id].price / 2;
+// カードを使う相手として選べるか
+export const targetable = (s, p, c, q) => q !== p && !!s.players[q] && (c !== 'steal' || s.players[q].cards.some((x) => x !== 'bill')) && (c !== 'bill' || s.players[q].cards.length < RULES.handMax);
+// 今使えない理由。使えるなら ''
+export function whyNot(s, p, c) {
+  const me = s.players[p], card = CARDS[c], sale = { half: 50, gold: 90 }[c];
+  if (card.passive) return '持っているだけで効きます';
+  if (s.used) return 'この番はもう使いました';
+  if (me.sealed) return 'カードおあずけ中です';
+  if (sale && me.sale >= sale) return '割引はもう付いています';
+  if (c === 'grab' && !grabbable(s, p).some((id) => grabCost(id) <= me.cash)) return grabbable(s, p).length ? 'お金が足りません' : 'ほかの人の物件がある駅で使えます';
+  if (c === 'dup' && !me.cards.some((x) => x !== 'dup' && x !== 'bill')) return 'ふやせるカードがありません';
+  if (c === 'away' && s.pest?.on !== p) return '貧乏神が付いているときに使えます';
+  if (c === 'away' && (s.pest.form === 'big' || s.pest.form === 'storm')) return `${FORMS[s.pest.form].name}には効きません`;
+  if (c === 'feed' && (!s.pest || s.pest.on === p)) return 'ほかの人に貧乏神が付いているときに使えます';
+  if (c === 'feed' && s.pest.form === 'big') return 'もう大貧乏神です';
+  if (card.needs === 'player' && !s.players.some((_, q) => targetable(s, p, c, q))) return '使える相手がいません';
+  return '';
+}
+function playCard(s, ev, c, to) {
+  const p = s.turn, me = s.players[p], card = CARDS[c], n = s.players.length, others = Array.from({ length: n - 1 }, (_, k) => (p + 1 + k) % n);
+  const need = { number: () => Number.isInteger(to) && to >= 1 && to <= 6, player: () => targetable(s, p, c, to), city: () => offers(s).includes(to), deed: () => grabbable(s, p).includes(to) && grabCost(to) <= me.cash, own: () => to !== 'dup' && to !== 'bill' && me.cards.includes(to) }[card.needs];
+  if (need && !need()) return false;
+  const open = card.needs === 'city' ? to : null;
+  return () => {
+    // 身代わり地蔵: 自分に使われた attack のカードを1回だけ防ぐ
+    const hits = (q) => { if (!spend(s.players[q], 'shield')) return true; ev.push({ k: 'shield', p: q, by: p }); return false; };
+    const q = s.players[to], dist = distancesFrom(s.goal);
+    if (card.free && rand(s) >= 1 / 3) me.cards.push(c);
+    else if (card.free) ev.push({ k: 'worn', p, card: c });
+    if (card.dice) return roll(s, ev, card.dice);
+    switch (c) {
+      case 'pick': { const cap = pace(me); s.steps = cap ? Math.min(cap, to) : 1; s.step = 'move'; ev.push({ k: 'roll', p, dice: [s.steps] }); return; }
+      case 'warp': fly(s, ev, p, pick(s, CITY_IDS.filter((id) => id !== me.at && id !== s.goal))); return land(s, ev);
+      case 'tour': fly(s, ev, p, open); return land(s, ev);
+      case 'near': fly(s, ev, p, pick(s, BOARD.filter((b) => dist[b.id] >= 3 && dist[b.id] <= 8).map((b) => b.id))); return land(s, ev);
+      case 'shopgo': { const from = distancesFrom(me.at); fly(s, ev, p, BOARD.filter((b) => b.kind === 'shop' && b.id !== me.at).sort((a, b) => from[a.id] - from[b.id] || a.id - b.id)[0].id); return land(s, ev); }
+      case 'chase': fly(s, ev, p, q.at); if (s.pest?.on === p) passPest(s, ev, p, to); return land(s, ev);
+      case 'again': return land(s, ev);
+      case 'trade': if (hits(to)) { const at = me.at; fly(s, ev, p, q.at); fly(s, ev, to, at); } return;
+      case 'slow': if (hits(to)) q.pace = { max: 3, left: 1 }; return;
+      case 'crawl': if (hits(to)) q.pace = { max: 0, left: 2 }; return;
+      case 'far': if (hits(to)) { const line = [...dist].sort((a, b) => b - a)[Math.floor(BOARD.length / 4)]; fly(s, ev, to, pick(s, BOARD.filter((b) => dist[b.id] >= line).map((b) => b.id))); } return;
+      case 'sleep': for (const i of others) if (hits(i)) s.players[i].rest++; return;
+      case 'block': s.blocks.push({ at: me.at, by: p }); return;
+      case 'gather': for (const i of others) if (s.players[i].at !== me.at) fly(s, ev, i, me.at); if (s.pest?.on === p) passPest(s, ev, p, others[0]); return;
+      case 'steal': if (hits(to)) { s.step = 'steal'; s.aim = to; } return;
+      case 'smash': for (const i of others) if (s.players[i].cards.length && hits(i)) { const lost = take(s, s.players[i].cards.map((_, k) => k), 2).sort((a, b) => b - a).map((k) => s.players[i].cards.splice(k, 1)[0]); if (lost.length) ev.push({ k: 'lost', p: i, cards: lost }); } return;
+      case 'swap': if (hits(to)) [me.cards, q.cards] = [q.cards, me.cards]; return;
+      case 'seal': if (hits(to)) q.sealed = 2; return;
+      case 'half': me.sale = 50; return;
+      case 'gold': me.sale = 90; return;
+      case 'grab': { const from = s.owner[to], cost = grabCost(to); if (hits(from)) { me.cash -= cost; s.players[from].cash += cost; s.owner[to] = p; ev.push({ k: 'grab', p, from, ids: [to], cost, monopoly: isMonopoly(s, me.at) }); } return; }
+      case 'split': { const amount = Math.floor(s.players.reduce((a, x) => a + x.cash, 0) / n); s.players.forEach((x) => { x.cash = amount; }); ev.push({ k: 'split', p, amount }); return; }
+      case 'purse': if (hits(to)) { [me.cash, q.cash] = [q.cash, me.cash]; ev.push({ k: 'purse', p, q: to }); } return;
+      case 'gamble': { const won = rand(s) < 0.25, amount = won ? Math.round(20000 * RULES.yearScale(s.year)) : 0; me.cash += amount; ev.push({ k: 'gamble', p, amount }); return; }
+      case 'dup': me.cards.push(to); ev.push({ k: 'dup', p, card: to }); return;
+      case 'pack': { const got = []; for (let i = 0; i < 3; i++) { const x = pick(s, DECK); if (giveCard(s, p, x)) got.push(x); } ev.push({ k: 'pack', p, cards: got }); return; }
+      case 'regoal': newGoal(s, ev); return;
+      case 'safe': me.safe = 3; return;
+      case 'away': if (hits(to)) passPest(s, ev, p, to); return;
+      case 'feed': if (hits(s.pest.on)) transform(s, ev, 'big'); return;
+      case 'bill': if (hits(to)) q.cards.push('bill');
+    }
+  };
 }
 
 // 行動を1つ適用する。起きたことの一覧を返す。できない行動なら null（状態は変わらない）。
-//   { t:'roll' } { t:'card', c, to? } { t:'move', path } { t:'buy', ids } { t:'shopBuy', c } { t:'shopSell', c } { t:'end' }
+//   { t:'roll' } { t:'card', c, to? } { t:'take', c } { t:'drop', c } { t:'move', path } { t:'buy', ids } { t:'shopBuy', c } { t:'shopSell', c } { t:'end' }
 //   { t:'cpu', p } 席をコンピューターに任せる  { t:'human', p, cpu:0 } 人が席に戻る
 // p は席の番号、x は行動した人が付ける乱数（次の目を先読みできないようにする）。
 export function act(s, a) {
@@ -260,21 +371,25 @@ export function act(s, a) {
   switch (`${s.step}:${a.t}`) {
     case 'act:roll': mix(); roll(s, ev, 1); return ev;
     case 'act:card': {
-      const card = CARDS[a.c], at = me.cards.indexOf(a.c);
-      if (!card || at < 0 || card.passive || s.used) return null;
-      if (card.needs === 'number' && !(Number.isInteger(a.to) && a.to >= 1 && a.to <= 6)) return null;
-      if (card.needs === 'player' && !(s.players[a.to] && a.to !== p)) return null;
-      if (a.c === 'half' && me.half) return null;
+      if (!CARDS[a.c] || !me.cards.includes(a.c) || whyNot(s, p, a.c)) return null;
+      const use = playCard(s, ev, a.c, a.to);
+      if (!use) return null;
       mix();
-      me.cards.splice(at, 1); s.used = true;
+      spend(me, a.c); s.used = true;
       ev.push({ k: 'use', p, card: a.c, to: a.to ?? null });
-      if (card.dice) roll(s, ev, card.dice);
-      else if (a.c === 'pick') { s.steps = me.slow ? Math.min(3, a.to) : a.to; me.slow = false; s.step = 'move'; ev.push({ k: 'roll', p, dice: [s.steps] }); }
-      else if (a.c === 'warp') { me.at = pick(s, CITY_IDS.filter((id) => id !== me.at)); ev.push({ k: 'warp', p, at: me.at }); land(s, ev); }
-      else if (a.c === 'half') me.half = true;
-      else if (a.c === 'slow') s.players[a.to].slow = true;
-      else if (a.c === 'block') s.blocks.push({ at: me.at, by: p });
-      else if (a.c === 'swap') { const q = s.players[a.to]; [me.cards, q.cards] = [q.cards, me.cards]; }
+      use();
+      return ev;
+    }
+    case 'act:drop':                                    // 手札を空ける。番も使用枚数も使わない
+      if (a.c === 'bill' || !spend(me, a.c)) return null;
+      ev.push({ k: 'drop', p, card: a.c });
+      return ev;
+    case 'steal:take': {
+      const q = s.players[s.aim];
+      if (a.c === 'bill' || !spend(q, a.c)) return null;
+      mix();
+      me.cards.push(a.c); ev.push({ k: 'take', p, from: s.aim, card: a.c });
+      s.step = 'act'; s.aim = -1;
       return ev;
     }
     case 'move:move': {
@@ -285,7 +400,7 @@ export function act(s, a) {
       mix();
       me.at = path[path.length - 1];
       ev.push({ k: 'move', p, path: [...path] });
-      if (met >= 0) { s.pest.on = met; ev.push({ k: 'pestMove', from: p, p: met, big: s.pest.big > 0 }); }
+      if (met >= 0) passPest(s, ev, p, met);
       land(s, ev);
       return ev;
     }
@@ -295,7 +410,7 @@ export function act(s, a) {
       const cost = costOf(s, p, ids);
       if (cost > me.cash) return null;
       mix();
-      me.cash -= cost; me.half = false;
+      me.cash -= cost; me.sale = 0;
       ids.forEach((id) => { s.owner[id] = p; });
       ev.push({ k: 'buy', p, ids, cost, monopoly: isMonopoly(s, me.at) });
       endTurn(s, ev);
@@ -319,10 +434,10 @@ export function act(s, a) {
   }
 }
 
-// まとめて買うときの値段。半額クーポンがあれば、いちばん高い1件だけ半額
+// まとめて買うときの値段。クーポンがあれば、いちばん高い1件だけ割引
 export function costOf(s, p, ids) {
   const prices = ids.map((id) => DEEDS[id].price);
-  return prices.reduce((a, b) => a + b, 0) - (s.players[p].half && prices.length ? Math.floor(Math.max(...prices) / 2) : 0);
+  return prices.reduce((a, b) => a + b, 0) - (prices.length ? Math.floor(Math.max(...prices) * s.players[p].sale / 100) : 0);
 }
 
 // ── コンピューターの判断。状態だけから決まるので、どの端末で計算しても同じ手になる
@@ -331,33 +446,15 @@ export function cpuAction(s) {
   const p = s.turn, me = s.players[p], level = me.cpu || 2;
   const dice = { rng: s.rng ^ 0x5bd1e995 }, sharp = () => rand(dice) < SKILL[level];
   const others = s.players.map((_, i) => i).filter((i) => i !== p);
-  const has = (c) => me.cards.includes(c);
-  if (s.step === 'act') {
-    const d = goalDistance(s, p);
-    if (!s.used && sharp()) {
-      if (has('pick') && d <= 6) for (let n = 1; n <= 6; n++) if (destinations(s, p, n).has(s.goal)) return { t: 'card', p, c: 'pick', to: n };
-      if (has('warp') && d > 26) return { t: 'card', p, c: 'warp' };
-      for (const [c, min] of [['d4', 11], ['d3', 8], ['d2', 5]]) if (has(c) && d >= min) return { t: 'card', p, c };
-      if (has('slow') && others.length) {
-        const rival = others.reduce((a, b) => (goalDistance(s, b) < goalDistance(s, a) ? b : a));
-        if (goalDistance(s, rival) < d) return { t: 'card', p, c: 'slow', to: rival };
-      }
-      if (has('swap') && others.length) {
-        const rich = others.reduce((a, b) => (s.players[b].cards.length > s.players[a].cards.length ? b : a));
-        if (s.players[rich].cards.length > me.cards.length + 1) return { t: 'card', p, c: 'swap', to: rich };
-      }
-      if (has('half') && !me.half && me.cash > 15000) return { t: 'card', p, c: 'half' };
-      if (has('block') && others.some((i) => distancesFrom(me.at)[s.players[i].at] <= 6)) return { t: 'card', p, c: 'block' };
-    }
-    return { t: 'roll', p };
-  }
+  if (s.step === 'act') { const card = sharp() && cpuCard(s, p, others); return card ? { t: 'card', p, ...card } : { t: 'roll', p }; }
+  if (s.step === 'steal') { const hand = s.players[s.aim].cards.filter((c) => c !== 'bill'); return { t: 'take', p, c: hand.reduce((a, b) => (CARDS[b].price > CARDS[a].price ? b : a)) }; }
   if (s.step === 'move') {
     const ends = destinations(s, p, s.steps);
     if (!sharp()) return { t: 'move', p, to: [...ends.keys()][Math.floor(rand(dice) * ends.size)] };
     const dist = distancesFrom(s.goal), mood = { city: -0.8, card: -0.8, plus: -0.6, shop: -0.4, minus: 1 };
     let best = -1, score = Infinity;
     for (const [at, end] of ends) {
-      const v = at === s.goal ? -100 : dist[at] + mood[BOARD[at].kind] - (end.met >= 0 ? 8 : 0);
+      const v = at === s.goal ? -100 : dist[at] + mood[BOARD[at].kind] - (end.met >= 0 ? { normal: 8, chibi: 1, big: 20, storm: 14 }[s.pest.form] : 0);
       if (v < score) { score = v; best = at; }
     }
     return { t: 'move', p, to: best };
@@ -369,9 +466,54 @@ export function cpuAction(s) {
     return ids.length ? { t: 'buy', p, ids } : { t: 'end', p };
   }
   if (s.step === 'shop') {
-    const want = ['d4', 'pick', 'd3', 'guard', 'd2'].find((c) => s.stock.includes(c) && CARDS[c].price < me.cash * 0.3);
+    if (me.cards.includes('bill')) return { t: 'shopSell', p, c: 'bill' };
+    const want = ['f3', 'd4', 'pick', 'tour', 'd3', 'f2', 'steal', 'away', 'guard', 'shield', 'd2'].find((c) => s.stock.includes(c) && CARDS[c].price < me.cash * 0.3);
     if (want && me.cards.length < RULES.handMax) return { t: 'shopBuy', p, c: want };
     return { t: 'end', p };
   }
+  return null;
+}
+// 使うカードを選ぶ。使わないなら null
+function cpuCard(s, p, others) {
+  const me = s.players[p], d = goalDistance(s, p), dist = distancesFrom(s.goal), can = (c) => me.cards.includes(c) && !whyNot(s, p, c);
+  const most = (f, c) => others.filter((q) => !c || targetable(s, p, c, q)).reduce((a, b) => (a == null || f(b) > f(a) ? b : a), null);
+  const lead = most((q) => assetsOf(s, q)), close = most((q) => -goalDistance(s, q)), rd = close == null ? 99 : goalDistance(s, close);
+  if (can('pick')) for (let n = 1; n <= 6; n++) if (!me.pace && destinations(s, p, n).has(s.goal)) return { c: 'pick', to: n };
+  if (s.pest?.on === p && s.pest.form !== 'chibi') {
+    if (can('away')) return { c: 'away', to: lead };
+    if (can('chase')) return { c: 'chase', to: lead };
+    if (can('gather')) return { c: 'gather' };
+  }
+  if (can('bill')) return { c: 'bill', to: most((q) => assetsOf(s, q), 'bill') };
+  if (can('sleep')) return { c: 'sleep' };
+  if (rd <= 7 && rd < d - 3) {                          // 先に着かれそう
+    if (can('trade')) return { c: 'trade', to: close };
+    for (const c of ['regoal', 'far', 'crawl', 'slow', 'seal']) if (can(c)) return c === 'regoal' ? { c } : { c, to: close };
+  }
+  if (can('grab')) { const id = grabbable(s, p).filter((x) => grabCost(x) <= me.cash).sort((a, b) => DEEDS[b].price - DEEDS[a].price || a - b)[0]; return { c: 'grab', to: id }; }
+  const rich = most((q) => s.players[q].cash);
+  if (can('purse') && s.players[rich].cash > me.cash + 20000) return { c: 'purse', to: rich };
+  if (can('split') && s.players.reduce((a, q) => a + q.cash, 0) / s.players.length > me.cash + 8000) return { c: 'split' };
+  if (can('feed') && s.pest.on === lead) return { c: 'feed' };
+  if (can('near') && d > 10) return { c: 'near' };
+  if (can('tour')) { const best = offers(s).reduce((a, b) => (dist[b] < dist[a] ? b : a)); if (dist[best] < d - 8) return { c: 'tour', to: best }; }
+  if (can('warp') && d > 24) return { c: 'warp' };
+  const full = me.cards.length >= RULES.handMax - 1;
+  if (!full) for (const [c, min] of [['d4', 11], ['f3', 8], ['d3', 8], ['f2', 5], ['d2', 5]]) if (can(c) && d >= min) return { c };
+  const hand = most((q) => s.players[q].cards.length, 'steal');
+  if (can('steal') && s.players[hand].cards.length > 1) return { c: 'steal', to: hand };
+  if (can('smash') && others.reduce((a, q) => a + s.players[q].cards.length, 0) > 3) return { c: 'smash' };
+  if (can('swap') && s.players[hand ?? lead].cards.length > me.cards.length + 1) return { c: 'swap', to: hand ?? lead };
+  if (can('pack') && me.cards.length <= RULES.handMax - 2) return { c: 'pack' };
+  if (can('dup')) { const c = ['f3', 'd4', 'steal', 'd3', 'pick', 'f2', 'd2'].find((x) => me.cards.includes(x)); if (c) return { c: 'dup', to: c }; }
+  if (can('gamble')) return { c: 'gamble' };
+  if (can('gold') && me.cash > 60000) return { c: 'gold' };
+  if (can('half') && me.cash > 15000) return { c: 'half' };
+  if (can('safe') && seasonOf(s.month) === 'winter') return { c: 'safe' };
+  if (can('seal') && s.players[lead].cards.length > 2) return { c: 'seal', to: lead };
+  if (can('shopgo') && me.cash > 30000 && me.cards.length < 4) return { c: 'shopgo' };
+  if (can('again') && me.cash > 30000 && deedsAt[me.at]?.some((id) => s.owner[id] < 0 && DEEDS[id].price < me.cash * 0.6)) return { c: 'again' };
+  if (can('block') && others.some((i) => distancesFrom(me.at)[s.players[i].at] <= 6)) return { c: 'block' };
+  if (full) for (const c of ['f3', 'd4', 'd3', 'f2', 'd2', 'slow', 'crawl', 'far']) if (can(c)) return CARDS[c].needs ? { c, to: close } : { c };
   return null;
 }

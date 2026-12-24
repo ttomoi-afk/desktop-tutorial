@@ -54,9 +54,3 @@ export const labels = (() => {
   }
   return out;
 })();
-
-// 妨害キャラ「スカンピン」— 口の開いた空っぽのがま口（100×100）
-export const PEST = `<path d="M14 40C4 66 14 94 50 94S96 66 86 40Z" fill="var(--pest)"/><path d="M12 40Q50 4 88 40Q50 54 12 40Z" fill="#2a2333"/>
-<path d="M12 40Q50 4 88 40" fill="none" stroke="#e8b83a" stroke-width="7" stroke-linecap="round"/><path d="M12 40Q50 56 88 40" fill="none" stroke="#e8b83a" stroke-width="7" stroke-linecap="round"/>
-<circle cx="50" cy="16" r="7" fill="#e8b83a"/><circle cx="36" cy="66" r="9" fill="#fff"/><circle cx="64" cy="66" r="9" fill="#fff"/><circle cx="38" cy="68" r="4.5" fill="#2a2333"/><circle cx="62" cy="68" r="4.5" fill="#2a2333"/>
-<path d="M40 84Q50 77 60 84" fill="none" stroke="#2a2333" stroke-width="4" stroke-linecap="round"/>`;

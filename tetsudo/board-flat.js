@@ -3,7 +3,8 @@
 import { BOARD, LINES, TRACKS, headingOf, wayOf } from './map.js';
 import { OBJECTS } from './land.js';
 import { TRAIN, sprites } from './art.js';
-import { COLS, GUIDE, KY, PEST, ROWS, at, crossings, decks, hash, labels, wet } from './layout.js';
+import { FORM_COLOR, PEST } from './icons.js';
+import { COLS, GUIDE, KY, ROWS, at, crossings, decks, hash, labels, wet } from './layout.js';
 
 const INK = '#2b211d', FONT = '"M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Yu Gothic UI", sans-serif';
 const GRASS = {
@@ -27,7 +28,7 @@ export function createBoard(canvas, { onStation }) {
     img.src = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w * 100}" height="${h * 100}" viewBox="${x0} ${y0} ${w * 100} ${h * 100}">${svg}</svg>`)}`;
   };
   const loadSeason = (name) => { if (pictures.has(name)) return; pictures.set(name, true); for (const [k, s] of Object.entries(sprites(name))) load(name + k, s.svg, s.w + 0.1, s.h / 100 + 0.1, -5, -5); };
-  load('pest', PEST.replaceAll('var(--pest)', '#7d5ba6'), 1, 1); load('huge', PEST.replaceAll('var(--pest)', '#c0143c'), 1, 1);
+  for (const [f, c] of Object.entries(FORM_COLOR)) load('pest-' + f, PEST.replaceAll('var(--pest)', c), 1, 1);
   let stock = { z: 0, map: new Map() };
   function stamp(c, key, x, y, z, flip) {                // x, y は絵の左下
     const pic = pictures.get(key); if (!pic?.img) return;
@@ -219,7 +220,7 @@ export function createBoard(canvas, { onStation }) {
       if (pic?.img) { if (t.flip) { c.save(); c.scale(-1, 1); } c.drawImage(pic.img, -0.68, -0.72, 1.36, 1); if (t.flip) c.restore(); }
       c.beginPath(); c.arc(0, -0.86, 0.27, 0, 7); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 0.08; c.strokeStyle = t.color; c.stroke();
       c.fillStyle = INK; c.font = `800 0.34px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t.letter, 0, -0.84);
-      if (t.pest) { const q = pictures.get(t.pest); if (q?.img) c.drawImage(q.img, 0.3, -1.25 - beat * 0.06, 0.95, 0.95); }
+      if (t.pest) { const q = pictures.get(t.pest); if (q?.img) { const w = { 'pest-chibi': 0.72, 'pest-big': 1.35 }[t.pest] || 1; c.drawImage(q.img, 0.28, -0.3 - w - beat * 0.06, w, w); } }
       c.restore();
     });
     if (cam.z < 15) {
@@ -253,9 +254,10 @@ export function createBoard(canvas, { onStation }) {
       const byPlace = new Map();
       s.players.forEach((q, i) => { const id = i === s.turn && here != null ? here : q.at; byPlace.set(id, [...(byPlace.get(id) || []), i]); });
       for (const [id, list] of byPlace) list.forEach((i, n) => { const [dx, dy] = slot(n, list.length), [x, y] = pos(id); tokens[i].x = x + dx; tokens[i].y = y + dy; });
-      tokens.forEach((t, i) => { t.pest = s.pest?.on === i ? (s.pest.big ? 'huge' : 'pest') : ''; });
+      tokens.forEach((t, i) => { t.pest = s.pest?.on === i ? 'pest-' + s.pest.form : ''; });
       front = s.turn; paint();
     },
+    place(i, id) { const [x, y] = pos(id); tokens[i].x = x; tokens[i].y = y; front = i; paint(); },
     setGoal(id) { goal = id; paint(); },
     setOwners(colorAt) { const now = BOARD.map((s) => colorAt(s.id) || ''); if (now.some((x, i) => x !== (owners[i] || ''))) { owners = now; fresh = false; } paint(); },
     // 止まれる駅の印、歩いてきた道、次に進める向きの矢印
