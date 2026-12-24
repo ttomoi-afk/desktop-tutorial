@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>おおさか鉄道すごろく（仮）</title>
 <meta name="description" content="大阪府の実在の路線図を旅して物件を買い集める、ブラウザのすごろくゲーム。友だちと別々の端末でオンライン対戦できます。">
-<meta name="theme-color" content="#d7141a">
+<meta name="theme-color" content="#ffffff">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;800&display=swap">
@@ -54,8 +54,11 @@
   </div>
   <header id="top"><div id="when"></div><button id="goal" type="button"></button></header>
   <div id="players"></div>
-  <nav id="tools" aria-label="盤面の表示"><button id="see-me" type="button">手番の駅</button><button id="see-goal" type="button">目的地</button><button id="see-all" type="button">全体マップ</button><button id="menu" type="button">その他</button></nav>
+  <nav id="tools" aria-label="盤面の表示"><button id="see-me" type="button">手番の駅</button><button id="see-goal" type="button">目的地</button>
+    <div id="zoom" role="group" aria-label="盤面の拡大"><button id="zoom-out" type="button" aria-label="1段階 縮小する">−</button><button id="stage" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="stages"></button><button id="zoom-in" type="button" aria-label="1段階 拡大する">＋</button></div>
+    <button id="menu" type="button">その他</button><div id="stages" role="group" aria-label="拡大の段階を選ぶ" hidden></div></nav>
   <section id="panel" aria-label="操作"></section>
+  <button id="fold" type="button" aria-controls="panel" hidden></button>
 </main>
 
 <dialog id="sheet"><div id="sheet-body"></div></dialog>
