@@ -993,8 +993,9 @@ h1.page-hero-copy { font-weight: 500; }
 .msg-body p { font-size: 16px; line-height: 2.2; }
 .msg-body p + p { margin-top: 28px; }
 .msg-lead { font-size: clamp(20px, 2vw, 26px) !important; font-weight: 500; line-height: 1.8 !important; letter-spacing: .06em; }
-.msg-close { font-size: clamp(18px, 1.8vw, 22px) !important; font-weight: 500; line-height: 1.8 !important; letter-spacing: .06em; }
-.msg-sign { margin-top: 48px !important; font-size: 15px !important; letter-spacing: .08em; color: var(--ink-soft); }
+.msg-close { font-size: clamp(22px, 2.2vw, 28px) !important; font-weight: 500; line-height: 1.8 !important; letter-spacing: .06em; }
+.msg-lead span, .msg-close span, .msg-sign span { display: inline-block; }  /* 語の途中で折り返さない */
+.msg-sign { margin-top: 48px !important; font-size: clamp(18px, 1.6vw, 21px) !important; letter-spacing: .08em; color: var(--ink-soft); }
 .message .sec-btn { margin-top: 56px; }
 .doors { background: var(--paper); }
 .door-grid { margin-top: 36px; display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
