@@ -1,5 +1,5 @@
 // app.js — 画面と進行。ルールは engine.js、通信は room.js、盤面は board.js（立体）か board-flat.js（平面）。
-import { BOARD, DEEDS, LINES, TRACKS, deedsAt, distancesFrom, headingOf } from './map.js';
+import { BOARD, DEEDS, LINES, TRACKS, deedsAt, distancesFrom, headingOf, stationAhead } from './map.js';
 import { CARDS, FORMS, RULES, VERSION, act, assetsOf, costOf, cpuAction, deedsOf, destinations, goalDistance, grabCost, grabbable, humans, incomeOf, isMonopoly, newGame, nextSteps, offers, pathTo, ranking, seasonOf, targetable, whyNot } from './engine.js';
 import { KINDS } from './cards.js';
 import { FLAG, FORM_COLOR, PEST, glyph } from './icons.js';
@@ -33,6 +33,7 @@ export function yen(v) {
 const COLORS = ['#d7141a', '#1f6fd1', '#1c8a4e', '#d98200'];
 const CPU_NAMES = ['たこ助', 'くし丸', 'こな姫', 'とら吉'];
 const LEVEL = ['', '弱い', '普通', '強い'];
+const kindName = (id) => `${KIND[BOARD[id].kind]}の${BOARD[id].halt ? 'マス' : '駅'}`;
 const KIND = { city: '物件', plus: 'プラス', minus: 'マイナス', card: 'カード', shop: 'カード売り場' };
 const YEARS = { 1: '15分ほど', 3: '45分ほど', 5: '1時間15分ほど', 10: '2時間半ほど' };
 const kindDot = (k) => h('span', { className: `kind ${k}` });
@@ -454,7 +455,7 @@ function panel() {
       pest && h('p', { className: 'haunt' }, pestPic(pest.form), h('span', {}, h('b', {}, `${FORMS[pest.form].name}が付いています`), pest.form === 'normal' ? '追いつくか追い越した相手に移せます' : `もとの貧乏神に戻るまで、あと${pest.left}回`)),
       status.length > 0 && h('p', { className: 'note' }, status.join('／')),
       btn('サイコロを振る', () => send({ t: 'roll' }), 'main'),
-      kinds.length > 0 && h('p', { className: 'note' }, s.used ? 'カードは1回の番に1枚まで。このままサイコロを振ってください。' : `カード ${me.cards.length}/${RULES.handMax}枚（1回の番に1枚使えます）`),
+      h('p', { className: 'note' }, !kinds.length ? 'カードは0枚。カードのマスに止まるか、カード売り場で手に入ります。' : s.used ? 'カードは1回の番に1枚まで。このままサイコロを振ってください。' : `カード ${me.cards.length}/${RULES.handMax}枚（1回の番に1枚使えます）`),
       kinds.length > 0 && h('div', { className: 'hand' }, kinds.map((c) => cardButton(c, me.cards.filter((x) => x === c).length, whyNot(s, p, c), () => useSheet(c)))));
   }
   if (s.step === 'steal') {
@@ -508,15 +509,15 @@ function movePanel(put, s, p) {
   if (!ways.length) {
     const met = ends.get(here).met;
     board.setMarks({ path });
-    return put(h('h2', {}, `${BOARD[here].name}に止まりますか？`), h('p', {}, kindDot(BOARD[here].kind), here === s.goal ? '目的地に到着！' : `${KIND[BOARD[here].kind]}の駅。${EFFECT[BOARD[here].kind]}`),
+    return put(h('h2', {}, `${BOARD[here].name}に止まりますか？`), h('p', {}, kindDot(BOARD[here].kind), here === s.goal ? '目的地に到着！' : `${kindName(here)}。${EFFECT[BOARD[here].kind]}`),
       met >= 0 && h('p', { className: 'note' }, `途中で${nameOf(met)}とすれ違い、${FORMS[s.pest.form].name}を押し付けられます。`),
       h('div', { className: 'btns foot' }, back, btn('ここに止まる', stop, 'main')));
   }
   board.setMarks({ stops: [...ends.keys()], path, ways });
   put(h('h2', {}, path.length > 1 ? `${BOARD[here].name}から` : rolled?.only ? '今は1マスだけ進めます' : `${s.steps}マス進めます`),
     h('div', { className: 'ways' }, ways.map((id) => h('button', { type: 'button', on: { click: () => stepTo(id) } }, h('span', { className: 'arrow' }, ARROW[headingOf(here, id)]),
-      h('span', {}, kindDot(BOARD[id].kind), BOARD[id].name, h('small', {}, linesBetween(here, id).map((l) => h('i', { style: { '--c': l[1] }, title: l[0] })), linesBetween(here, id)[0][0]))))),
-    h('div', { className: 'btns foot' }, back, btn(`止まれる駅（${ends.size}）`, () => endSheet(ends, dist))));
+      h('span', {}, kindDot(BOARD[id].kind), BOARD[id].halt ? `${BOARD[stationAhead(here, id)].name}方面` : BOARD[id].name, h('small', {}, linesBetween(here, id).map((l) => h('i', { style: { '--c': l[1] }, title: l[0] })), linesBetween(here, id)[0][0]))))),
+    h('div', { className: 'btns foot' }, back, btn(`止まれるマス（${ends.size}）`, () => endSheet(ends, dist))));
 }
 const canStep = () => game && game.s.step === 'move' && myTurn() && !stepping && trail?.key === trailKey();
 async function walkOn(ids) {
@@ -536,11 +537,11 @@ async function stepBack() {
 }
 const stop = () => { if (canStep()) send({ t: 'move', path: trail.path }); };
 function endSheet(ends, dist) {
-  sheet(h('h2', {}, '止まれる駅'), h('p', { className: 'note' }, '目的地に近い順です（あと＝目的地までのマス数）。選ぶとそこまで進みます。止まる前なら、もどって選び直せます。'),
+  sheet(h('h2', {}, '止まれるマス'), h('p', { className: 'note' }, '目的地に近い順です（あと＝目的地までのマス数）。選ぶとそこまで進みます。止まる前なら、もどって選び直せます。'),
     h('div', { className: 'ends' }, [...ends.keys()].sort((a, b) => dist[a] - dist[b] || a - b).map((id) => h('button', { type: 'button', className: id === game.s.goal ? 'goal-end' : '', on: { click: () => { closeSheet(); goTo(id); } } },
-      kindDot(BOARD[id].kind), BOARD[id].name, h('small', {}, id === game.s.goal ? '目的地に到着！' : `${KIND[BOARD[id].kind]}・あと${dist[id]}マス`)))), btn('閉じる', closeSheet));
+      kindDot(BOARD[id].kind), BOARD[id].name, h('small', {}, id === game.s.goal ? '目的地に到着！' : [`${KIND[BOARD[id].kind]}・`, h('span', { className: 'keep' }, `あと${dist[id]}マス`)])))), btn('閉じる', closeSheet));
 }
-// 残りのマス数でちょうど止まれる駅なら、そこまで一気に進む
+// 残りのマス数でちょうど止まれるマスなら、そこまで一気に進む
 function goTo(id) {
   if (!canStep()) return false;
   const { s } = game, left = s.steps - trail.path.length + 1, end = left > 0 && destinations(s, s.turn, left, trail.path).get(id);
@@ -560,7 +561,7 @@ function onStation(id) {
   const st = BOARD[id], { s } = game;
   const mine = mySeats()[0] ?? s.turn;
   sheet(h('h2', {}, st.name), h('div', { className: 'lines' }, st.lines.map((l) => h('span', { style: { '--c': LINES[l][1] } }, LINES[l][0]))),
-    h('p', {}, kindDot(st.kind), `${KIND[st.kind]}の駅・目的地まで${distancesFrom(s.goal)[id]}マス・${nameOf(mine)}から${distancesFrom(id)[s.players[mine].at]}マス`),
+    h('p', {}, kindDot(st.kind), `${kindName(id)}・目的地まで${distancesFrom(s.goal)[id]}マス・${nameOf(mine)}から${distancesFrom(id)[s.players[mine].at]}マス`),
     deedsAt[id] && h('div', { className: 'goods' }, deedsAt[id].map((d) => h('div', { className: 'good off' }, h('span', { className: 'dot', style: { '--c': s.owner[d] >= 0 ? s.players[s.owner[d]].color : '#fff', border: '1px solid #999' } }), h('b', {}, DEEDS[d].title), h('span', { className: 'price' }, yen(DEEDS[d].price)), h('small', {}, `収益率${DEEDS[d].rate}%${s.owner[d] >= 0 ? `・${nameOf(s.owner[d])}の物件` : '・持ち主なし'}`)))),
     btn('閉じる', closeSheet));
 }
@@ -614,11 +615,11 @@ function result() {
 
 function showHelp() {
   sheet(h('h2', {}, '遊び方'),
-    h('ul', {}, ['サイコロは上を向いた面が出た目です。その数だけ、矢印か駅を押して1マスずつ進みます。乗り換えは自由で、止まる前なら「1マスもどる」でやり直せます。その場で折り返せるのは終点だけです。', '盤面は「−」と「＋」で、全体・広域・周辺・標準・拡大の5段階に切り替わります。まん中を押すと段階を選べます。「盤面を広く」を押すと操作の欄が小さくなります。', '音楽と効果音は「その他」で別々に切れます。スマホがマナーモードだと鳴らないことがあります。', 'パソコンでは矢印キーで進み、Backspace でもどれます。',
-      '目的地に一番乗りすると到着金がもらえ、次の目的地が決まります。名前の欄の赤い旗の数字は、それぞれの目的地までのマス数です。', '物件の駅（駅舎のあるマス）に止まると物件を買えます。毎年3月の決算で収益が入り、1駅の物件を全部持つと収益が2倍になります。',
+    h('ul', {}, ['サイコロは上を向いた面が出た目です。その数だけ、矢印かマスを押して1マスずつ進みます。乗り換えは自由で、止まる前なら「1マスもどる」でやり直せます。その場で折り返せるのは終点だけです。', '盤面は「−」と「＋」で、全体・広域・周辺・標準・拡大の5段階に切り替わります。まん中を押すと段階を選べます。「盤面を広く」を押すと操作の欄が小さくなります。', '音楽と効果音は「その他」で別々に切れます。スマホがマナーモードだと鳴らないことがあります。', 'パソコンでは矢印キーで進み、Backspace でもどれます。',
+      '目的地に一番乗りすると到着金がもらえ、次の目的地が決まります。名前の欄の赤い旗の数字は、それぞれの目的地までのマス数です。', '駅と駅の間が長い所には、駅ではないマスもあり、ここも1マスと数えます。', '物件の駅（駅舎のあるマス）に止まると物件を買えます。毎年3月の決算で収益が入り、1駅の物件を全部持つと収益が2倍になります。',
       '最後の決算で、所持金と物件の合計がいちばん多い人の勝ちです。'].map((t) => h('li', {}, t))),
-    h('h3', {}, '駅の種類'), h('ul', {}, [['plus', 'お金がもらえる。夏は2倍、冬は半分'], ['minus', 'お金を失う。夏は半分、冬は2倍'], ['card', 'カードを1枚もらえる'], ['shop', 'カードを売り買いできる'], ['city', '物件を買える。目的地にもなる']].map(([k, t]) => h('li', {}, kindDot(k), h('b', {}, KIND[k]), `：${t}`))),
-    h('h3', {}, 'カード'), h('p', {}, `はじめに3枚配られ、手札は${RULES.handMax}枚まで。1回の番に1枚使えます。「進む」カードはサイコロの代わりに、それ以外は使ったあとにサイコロを振れます。毎月のように使って、目的地へ急ぐのが勝つコツです。`), btn('カード図鑑を見る', showCards),
+    h('h3', {}, 'マスの種類'), h('ul', {}, [['plus', 'お金がもらえる。夏は2倍、冬は半分'], ['minus', 'お金を失う。夏は半分、冬は2倍'], ['card', 'カードを1枚もらえる'], ['shop', 'カードを売り買いできる'], ['city', '物件を買える。目的地にもなる']].map(([k, t]) => h('li', {}, kindDot(k), h('b', {}, KIND[k]), `：${t}`))),
+    h('h3', {}, 'カード'), h('p', {}, `はじめは0枚。カードのマスに止まるか、カード売り場で買って集めます。手札は${RULES.handMax}枚まで。1回の番に1枚使えます。「進む」カードはサイコロの代わりに、それ以外は使ったあとにサイコロを振れます。毎月のように使って、目的地へ急ぐのが勝つコツです。`), btn('カード図鑑を見る', showCards),
     h('h3', {}, '貧乏神'), h('p', { className: 'haunt' }, pestPic('normal'), h('span', {}, 'だれかが目的地に着くと、いちばん遠い人に付き、番の終わりに悪さを1つします。追いつくか追い越した相手に移せます。居座ると、別の姿に変身します。')),
     h('ul', { className: 'forms' }, [['chibi', 'おこづかいを少しねだるだけ。カードを拾ってくることもある'], ['big', '億単位のお金、物件、手札をまとめて失う。請求書を押し付けることも'], ['storm', `${RULES.stormReach}マス以内の物件を、だれの物でも3件まで吹き飛ばす。首位の物件の近くへ運ぶと逆転のチャンス`]].map(([f, t]) => h('li', { className: 'haunt' }, pestPic(f), h('span', {}, h('b', {}, FORMS[f].name), t)))),
     btn('閉じる', closeSheet, 'main'));

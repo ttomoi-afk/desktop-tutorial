@@ -1,16 +1,16 @@
 // test-engine.mjs — ルールの自己テスト。`node tetsudo/test-engine.mjs` で実行。
 // 依存なし。失敗があれば終了コード1。
-import { BOARD, CITY_IDS, DEEDS, LINES, deedsAt, distancesFrom, idOf } from './map.js';
+import { BOARD, CITY_IDS, DEEDS, HALTS, LINES, STATIONS, TRACKS, deedsAt, distancesFrom, idOf, stationAhead, wayOf } from './map.js';
+import { GROUND, OBJECTS } from './land.js';
 import { CARDS, FORMS, RULES, act, assetsOf, costOf, cpuAction, destinations, grabCost, humans, incomeOf, isMonopoly, newGame, offers, pathTo, whyNot } from './engine.js';
 import { KINDS } from './cards.js';
 
 let ok = 0, ng = 0;
 const eq = (name, got, want) => { const a = JSON.stringify(got), b = JSON.stringify(want); if (a === b) ok++; else { ng++; console.error(`✗ ${name}\n   got : ${a}\n   want: ${b}`); } };
 const yes = (name, cond) => { if (cond) ok++; else { ng++; console.error(`✗ ${name}`); } };
-// 手札は空にして返す（配られるカードは下で別に確かめる）
 const deal = (cpus = [0, 0], years = 1, seed = 1) => newGame({ seed, years, players: cpus.map((cpu, i) => ({ name: 'P' + i, color: '#000', cpu })) });
-const game = (...a) => { const s = deal(...a); s.players.forEach((p) => { p.cards = []; }); return s; };
-const at = (name) => idOf[name];
+const game = deal;
+const at = (name) => idOf[name] ?? BOARD.find((s) => s.name === name).id;
 const names = (s, p, n) => [...destinations(s, p, n).keys()].map((i) => BOARD[i].name).sort();
 const kinds = (ev) => ev.map((e) => e.k);
 // いま居る駅・残り歩数を決めて「移動中」にする
@@ -21,12 +21,23 @@ yes('全駅がつながっている', distancesFrom(0).every(Number.isFinite));
 yes('路線の駅名はすべて登録済み', LINES.every(([, , l]) => l.split(' ').every((n) => n in idOf)));
 yes('物件は物件駅にだけある', DEEDS.every((d) => BOARD[d.at].kind === 'city') && CITY_IDS.every((id) => deedsAt[id]?.length));
 eq('夢洲の隣はコスモスクエア', BOARD[at('夢洲')].next.map((i) => BOARD[i].name), ['コスモスクエア']);
+{ // 途中のマス
+  const halts = BOARD.filter((s) => s.halt), key = (a, b) => [a, b].sort((x, y) => x - y).join('-'), size = (s) => [s.x - s.w, s.x + s.w, s.y - s.h, s.y + s.h];
+  yes('駅の数は変わらず、途中のマスはプラスかマイナスだけ', BOARD.length === STATIONS.length + HALTS.length && halts.length === HALTS.length && halts.every((s) => s.kind === 'plus' || s.kind === 'minus'));
+  yes('途中のマスは、前後の2マスとだけつながる', halts.every((s) => s.next.length === 2 && s.lines.length > 0));
+  const spans = new Set(LINES.flatMap(([, , l]) => { const ids = l.split(' ').map((n) => idOf[n]); return ids.slice(1).map((b, i) => key(ids[i], b)); }));
+  yes('途中のマスを飛ばすと、実際の駅の並びになる', BOARD.filter((s) => !s.halt).every((s) => s.next.every((n) => spans.has(key(s.id, stationAhead(s.id, n))))) && [...spans].every((k) => { const [a, b] = k.split('-').map(Number); return BOARD[a].next.some((n) => stationAhead(a, n) === b); }));
+  yes('線路は両端のマスの縁から出ている', TRACKS.every((t) => [[t.a, 0], [t.b, -1]].every(([id, i]) => { const [x1, x2, y1, y2] = size(BOARD[id]), [x, y] = wayOf(t.a, t.b).at(i); return x >= x1 && x <= x2 && y >= y1 && y <= y2; })));
+  yes('マスどうしは1マス以上あいている', BOARD.every((a, i) => BOARD.slice(i + 1).every((b) => Math.max(Math.abs(a.x - b.x) - a.w - b.w, Math.abs(a.y - b.y) - a.h - b.h) >= 2)));
+  yes('地形と飾りの広さがそろい、マスは盤面の中にある', GROUND.every((l) => l.length === GROUND[0].length) && OBJECTS.length === GROUND.length && BOARD.every((s) => GROUND[s.y]?.[s.x]));
+}
 eq('中央線と阪神が九条で乗り換え', BOARD[at('九条')].lines.map((l) => LINES[l][0]).sort(), ['中央線', '阪神なんば線'].sort());
 
 // ── 移動
 {
   const s = game(); s.players[0].at = at('コスモスクエア');
-  eq('1駅で行ける駅', names(s, 0, 1), ['トレードセンター前', '夢洲', '大阪港'].sort());
+  eq('1マスで行けるマス', names(s, 0, 1), ['コスモスクエア〜大阪港間', 'トレードセンター前', '夢洲'].sort());
+  yes('途中のマスも1マスと数える', !names(s, 0, 1).includes('大阪港') && names(s, 0, 2).includes('大阪港'));
   yes('終点では引き返せる', names(s, 0, 2).includes('コスモスクエア'));
   s.players[0].at = at('弁天町');
   yes('途中の駅では引き返せない', !names(s, 0, 2).includes('弁天町'));
@@ -34,13 +45,14 @@ eq('中央線と阪神が九条で乗り換え', BOARD[at('九条')].lines.map((
   yes('道は隣り合う駅をたどる', path.length === 6 && path.every((x, i) => !i || BOARD[path[i - 1]].next.includes(x)));
   eq('行けない駅は無効', act(moving(s, '弁天町', 1), { t: 'move', p: 0, to: at('岸和田') }), null);
   s.blocks = [{ at: at('大阪港'), by: 1 }];
-  yes('通行止めの駅は通れない', !names(Object.assign(s, {}), 0, 0).includes('大阪港') && (s.players[0].at = at('コスモスクエア'), !names(s, 0, 1).includes('大阪港')));
-  s.blocks[0].by = 0; yes('自分の通行止めは通れる', names(s, 0, 1).includes('大阪港'));
+  yes('通行止めの駅は通れない', !names(Object.assign(s, {}), 0, 0).includes('大阪港') && (s.players[0].at = at('コスモスクエア'), !names(s, 0, 2).includes('大阪港')));
+  s.blocks[0].by = 0; yes('自分の通行止めは通れる', names(s, 0, 2).includes('大阪港'));
 }
 // ── 1マスずつ歩いた道
 {
   const ids = (...n) => n.map(at), go = (steps, path, more) => { const s = Object.assign(moving(game(), '弁天町', steps), more); return [act(s, { t: 'move', p: 0, path }), s]; };
-  eq('歩いた道のとおりに進む', go(3, ids('弁天町', '朝潮橋', '大阪港', 'コスモスクエア'))[0][0].path, ids('弁天町', '朝潮橋', '大阪港', 'コスモスクエア'));
+  eq('歩いた道のとおりに進む', go(4, ids('弁天町', '朝潮橋', '大阪港', 'コスモスクエア〜大阪港間', 'コスモスクエア'))[0][0].path, ids('弁天町', '朝潮橋', '大阪港', 'コスモスクエア〜大阪港間', 'コスモスクエア'));
+  eq('途中のマスを飛ばす道は無効', go(3, ids('弁天町', '朝潮橋', '大阪港', 'コスモスクエア'))[0], null);
   eq('歩数が足りない道は無効', go(3, ids('弁天町', '朝潮橋', '大阪港'))[0], null);
   eq('進みすぎの道は無効', go(1, ids('弁天町', '朝潮橋', '大阪港'))[0], null);
   eq('途中で折り返す道は無効', go(2, ids('弁天町', '朝潮橋', '弁天町'))[0], null);
@@ -78,7 +90,7 @@ eq('中央線と阪神が九条で乗り換え', BOARD[at('九条')].lines.map((
 {
   const use = (c, to, set) => { const s = game([0, 0, 0]); s.goal = at('岸和田'); s.players[0].cards = [c]; set?.(s); const ev = act(s, { t: 'card', p: 0, c, ...(to == null ? {} : { to }) }); return [s, ev, s.players]; };
   yes('カードの定義がそろっている', Object.values(CARDS).every((c) => c.name && c.text && KINDS[c.kind] && Number.isInteger(c.price) && Number.isInteger(c.weight)) && new Set(Object.values(CARDS).map((c) => c.name)).size === Object.keys(CARDS).length);
-  const start = deal([0, 0, 0]); yes('最初に3枚配られる', start.players.every((p) => p.cards.length === 3 && p.cards[0] === 'd2' && p.cards.every((c) => CARDS[c].weight)));
+  const start = deal([0, 0, 0]); yes('最初のカードは0枚', start.players.every((p) => p.cards.length === 0));
   let kept = 0; for (let i = 0; i < 300; i++) { const s = deal([0, 0], 1, i); s.players[0].cards = ['f3']; act(s, { t: 'card', p: 0, c: 'f3', x: i * 7919 }); kept += s.players[0].cards.length; }
   yes(`フリーパスは3回に2回ほど残る（${kept}/300）`, kept > 170 && kept < 230);
   { const s = game(); s.players[0].cards = ['tour']; const list = offers(s); eq('えらべる便の行き先は、見ても変わらない', offers(s), list); yes('行き先は物件駅4つで、目的地は入らない', new Set(list).size === 4 && list.every((i) => BOARD[i].kind === 'city' && i !== s.goal)); eq('示されていない駅へは飛べない', act(s, { t: 'card', p: 0, c: 'tour', to: s.goal }), null); act(s, { t: 'card', p: 0, c: 'tour', to: list[2] }); eq('えらべる便で選んだ駅に着く', [s.players[0].at, s.step], [list[2], 'city']); }
@@ -107,12 +119,12 @@ eq('中央線と阪神が九条で乗り換え', BOARD[at('九条')].lines.map((
   { const [s, , p] = use('bill', 1); eq('請求書を渡す', [p[0].cards, p[1].cards], [[], ['bill']]); s.turn = 1; s.step = 'shop'; act(s, { t: 'end', p: 1 }); eq('請求書は毎月1,000万円', p[1].cash, RULES.startCash - RULES.bill); eq('請求書は捨てられない', act(Object.assign(s, { turn: 1 }), { t: 'drop', p: 1, c: 'bill' }), null); }
   { const s = game(); s.players[0].cards = ['d2', 'd3']; act(s, { t: 'drop', p: 0, c: 'd2' }); eq('カードを捨てても番は進まない', [s.players[0].cards, s.used, s.step, s.turn], [['d3'], false, 'act', 0]); }
   for (const [c, to] of Object.entries({ slow: 1, crawl: 1, far: 1, trade: 1, steal: 1, seal: 1, swap: 1, purse: 1, bill: 1, sleep: null, smash: null })) { const [s, ev, p] = use(c, to, (s) => { s.players[1].cards = ['d3', 'shield']; }); eq(`${CARDS[c].name}は身代わり地蔵で防げる`, [ev.some((e) => e.k === 'shield' && e.p === 1), p[1].cards, p[1].pace, p[1].rest, p[1].sealed, p[1].at, p[1].cash, s.step], [true, ['d3'], null, 0, 0, RULES.startAt, RULES.startCash, 'act']); }
-  { const s = moving(game([0, 0, 0]), 'コスモスクエア', 1); s.goal = at('大阪港'); s.players[0].cards = ['twice']; s.players[1].cards = ['share']; act(s, { t: 'move', p: 0, to: at('大阪港') }); eq('お祝い2倍券とおすそわけ券', s.players.map((p) => [p.cash - RULES.startCash, p.cards.length]), [[60000, 0], [30000, 0], [0, 0]]); }
+  { const s = moving(game([0, 0, 0]), 'コスモスクエア', 2); s.goal = at('大阪港'); s.players[0].cards = ['twice']; s.players[1].cards = ['share']; act(s, { t: 'move', p: 0, to: at('大阪港') }); eq('お祝い2倍券とおすそわけ券', s.players.map((p) => [p.cash - RULES.startCash, p.cards.length]), [[60000, 0], [30000, 0], [0, 0]]); }
   { const s = game(); s.players[0].sale = 90; eq('9割引はいちばん高い1件だけ', costOf(s, 0, deedsAt[at('高井田')]), 30000 + 30000 + 8000); s.players[0].cards = ['half']; yes('9割引のときに半額は使えない', whyNot(s, 0, 'half') !== '' && act(s, { t: 'card', p: 0, c: 'half' }) === null); }
 }
 // ── 目的地・貧乏神
 {
-  const s = moving(game([0, 0, 0]), 'コスモスクエア', 1);
+  const s = moving(game([0, 0, 0]), 'コスモスクエア', 2);
   s.goal = at('大阪港'); s.players[1].at = at('夢洲'); s.players[2].at = at('岸和田');
   const cash = s.players[0].cash, ev = act(s, { t: 'move', p: 0, to: at('大阪港') });
   eq('到着金', s.players[0].cash - cash, 30000);
@@ -122,11 +134,11 @@ eq('中央線と阪神が九条で乗り換え', BOARD[at('九条')].lines.map((
   eq('着いた駅の物件を買える', s.step, 'city');
 }
 {
-  const s = moving(game([0, 0]), 'コスモスクエア', 2);
+  const s = moving(game([0, 0]), 'コスモスクエア', 3);
   s.goal = at('岸和田'); s.pest = { on: 0, age: 1, form: 'normal', left: 0 }; s.players[1].at = at('大阪港');
   act(s, { t: 'move', p: 0, to: at('朝潮橋') });
   eq('すれ違うと貧乏神が移る', s.pest.on, 1);
-  const t = moving(game([0, 0]), 'コスモスクエア', 2);
+  const t = moving(game([0, 0]), 'コスモスクエア', 3);
   t.goal = at('岸和田'); t.pest = { on: 1, age: 1, form: 'normal', left: 0 }; t.players[1].at = at('大阪港');
   act(t, { t: 'move', p: 0, to: at('朝潮橋') });
   eq('付いていない人が追い越しても移らない', t.pest.on, 1);
@@ -137,7 +149,7 @@ eq('中央線と阪神が九条で乗り換え', BOARD[at('九条')].lines.map((
   yes('お守りで防ぐ', ev.some((e) => e.what === 'guard') && s.players[0].cash === cash && !s.players[0].cards.length);
 }
 {
-  const s = moving(game([0, 0, 0]), 'コスモスクエア', 1); s.turn = 1; s.goal = at('岸和田'); s.pest = { on: 1, age: 0, form: 'normal', left: 0 }; s.players[1].at = at('コスモスクエア'); s.players[0].at = s.players[2].at = at('大阪港');
+  const s = moving(game([0, 0, 0]), 'コスモスクエア', 2); s.turn = 1; s.goal = at('岸和田'); s.pest = { on: 1, age: 0, form: 'normal', left: 0 }; s.players[1].at = at('コスモスクエア'); s.players[0].at = s.players[2].at = at('大阪港');
   act(s, { t: 'move', p: 1, to: at('大阪港') }); eq('同じ駅に何人もいたら、次に番が来る人へ', s.pest.on, 2);
 }
 {
