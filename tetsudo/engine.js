@@ -10,7 +10,7 @@ import { BOARD, CITY_IDS, DEEDS, deedsAt, distancesFrom, idOf } from './map.js';
 export { CARDS };
 
 // ルールや盤面を変えて、途中の部屋と計算が合わなくなるときは必ず上げる
-export const VERSION = 3;
+export const VERSION = 4;
 
 export const RULES = {
   startCash: 10000,
@@ -20,7 +20,7 @@ export const RULES = {
   plus: [1000, 5000], minus: [1000, 5000],
   yearScale: (year) => 1 + 0.5 * (year - 1),          // 年ごとの金額の伸び
   sellRate: 0.8,                                      // 借金の穴埋めで手放すときの値段
-  goalNear: 8, goalFar: 26,                           // 目的地: 全員から8駅以上、平均26駅以内
+  goalNear: 8, goalFar: 26,                           // 目的地: 全員から8マス以上、平均26マス以内
   formAfter: 3, formChance: 0.18, formTurns: [3, 5],  // 貧乏神の変身
   stormReach: 8,                                      // つむじ風が届くマス数
   stock: 5,                                           // カード売り場に並ぶ枚数
@@ -114,7 +114,6 @@ export function newGame({ seed, years, players }) {
     owner: Array(DEEDS.length).fill(-1), goal: -1, pest: null, aim: -1, blocks: [], history: [],
   };
   newGoal(s, []);
-  for (const q of s.players) q.cards.push('d2', pick(s, DECK), pick(s, DECK));
   return s;
 }
 

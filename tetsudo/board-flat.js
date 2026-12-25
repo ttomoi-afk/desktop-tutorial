@@ -217,7 +217,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
     const name = (id, l, x, y) => { const b = [x - l.w / 2, y - l.h / 2, x + l.w / 2, y + l.h / 2]; if (b[2] < v.x || b[0] > v.x + v.w || b[3] < v.y || b[1] > v.y + v.h || used.some((o) => b[0] < o[2] - q * 3 && b[2] > o[0] + q * 3 && b[1] < o[3] - q * 3 && b[3] > o[1] + q * 3)) return; used.push(b); plate(c, { ...l, x, y }, BOARD[id].name); };
     if (cam.z >= FAR) {
       const all = cam.z > stages()[3] * 0.8, rank = (s) => (s.id === goal ? 0 : pinned.has(s.id) ? 1 : GUIDE.includes(s.id) ? 2 : labels[s.id].big ? 3 : 4);
-      for (const s of BOARD.filter((s) => s.x > v.x - 6 && s.x < v.x + v.w + 6 && s.y * KY > v.y - 3 && s.y * KY < v.y + v.h + 3 && (all || labels[s.id].big || pinned.has(s.id) || s.id === goal)).sort((a, b) => rank(a) - rank(b) || a.id - b.id)) {
+      for (const s of BOARD.filter((s) => !s.halt && s.x > v.x - 6 && s.x < v.x + v.w + 6 && s.y * KY > v.y - 3 && s.y * KY < v.y + v.h + 3 && (all || labels[s.id].big || pinned.has(s.id) || s.id === goal)).sort((a, b) => rank(a) - rank(b) || a.id - b.id)) {
         const l = labels[s.id], r = Math.min(20 * q, Math.max(11 * q, l.size)) / l.size, big = { ...l, w: l.w * r, h: l.h * r, size: l.size * r }, more = Math.max(0, r - 1), side = Math.abs(l.x - s.x) > s.w + 0.5;
         name(s.id, big, l.x + (side ? Math.sign(l.x - s.x) * l.w * more / 2 : 0), l.y + (side ? 0 : Math.sign(l.y - s.y * KY) * l.h * more / 2));
       }

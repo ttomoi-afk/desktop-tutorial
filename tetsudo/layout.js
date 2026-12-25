@@ -29,7 +29,7 @@ export const crossings = [], decks = [];
   });
 }
 
-// ── 駅名の札を、駅・線路・ほかの札となるべく重ならない位置に置く
+// ── 駅名の札を、マス・線路・ほかの札となるべく重ならない位置に置く（途中のマスには札がない）
 export const labels = (() => {
   const tiles = BOARD.map((s) => [s.x - s.w - 0.5, (s.y - s.h - 0.5) * KY, s.x + s.w + 0.5, (s.y + s.h + 0.5) * KY + 0.1]);
   const rails = TRACKS.flatMap((t) => t.way.slice(1).map((b, i) => { const a = t.way[i]; return [Math.min(a[0], b[0]) - 0.3, Math.min(a[1], b[1]) * KY - 0.25, Math.max(a[0], b[0]) + 0.3, Math.max(a[1], b[1]) * KY + 0.25]; }));
@@ -37,7 +37,7 @@ export const labels = (() => {
   OBJECTS.forEach((line, y) => [...line].forEach((ch, x) => { if (SIGHTS[ch]) sights.push([x - 0.5, (y + 0.5) * KY - Math.min(1.6, SIGHTS[ch]), x - 0.5 + (WIDE[ch] || 1), (y + 0.5) * KY]); }));
   const over = (a, b) => { const w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]); return w > 0 && h > 0 ? w * h : 0; };
   const done = [], out = [];
-  for (const s of [...BOARD].sort((a, b) => b.next.length - a.next.length || (b.kind === 'city') - (a.kind === 'city'))) {
+  for (const s of BOARD.filter((q) => !q.halt).sort((a, b) => b.next.length - a.next.length || (b.kind === 'city') - (a.kind === 'city'))) {
     const big = s.kind === 'city' || s.w > 0, size = big ? 0.4 : 0.34, w = [...s.name].length * size + 0.24, h = size + 0.16;
     const L = s.x - s.w - 0.5, R = s.x + s.w + 0.5, T = (s.y - s.h - 0.5) * KY, B = (s.y + s.h + 0.5) * KY + 0.12, X = s.x, Y = s.y * KY;
     let best = null;
