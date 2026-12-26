@@ -235,8 +235,8 @@ eq('中央線と阪神が九条で乗り換え', BOARD[at('九条')].lines.map((
   eq('最終年の決算で終わる', [s.step, s.history.length, act(s, { t: 'roll', p: 0 })], ['over', 2, null]);
 }
 {
-  const s = game([0, 0], 2); s.owner[deedsAt[at('堺')][0]] = 1; s.month = 3; s.turn = 1; s.step = 'shop'; act(s, { t: 'end', p: 1 });
-  eq('決算の結果を残す（相手の資産は、次の決算までこれだけを見せる）', [s.last.year, s.last.count, s.last.assets.length, s.last.income[1] > 0], [1, [0, 1], 2, true]);
+  const s = game([0, 0], 2); s.owner[deedsAt[at('堺')][0]] = 1; s.month = 3; s.turn = 1; s.step = 'shop'; const e = act(s, { t: 'end', p: 1 }).find((x) => x.k === 'settle');
+  eq('決算で、全員の総資産・収益・物件の数を発表する', [e.year, e.count, e.assets.length, e.income[1] > 0], [1, [0, 1], 2, true]);
 }
 // ── 地域と物件、つながり
 {

@@ -2,27 +2,21 @@
 import { Mold, colorIndex, rounded } from './mold.js';
 import { LINES } from './map.js';
 import { MARK, MINUS, PLUS, lineColor, quiet } from './look.js';
+import { lookOf } from './seasons.js';
 
 const BASE = {
-  foam: '#f4fbff', deep: '#2b86bd', town: '#d3e0bd', lot: '#e9e4d4', cliff: '#b98d5e', cliffB: '#94693f', trunk: '#8a6242', rock: '#a69a88', wood: '#a8693a', woodD: '#6d4327', soil: '#a87f54',
+  foam: '#f4fbff', deep: '#2b86bd', roofR: '#e0634a', roofB: '#4b86c2', roofN: '#8a7362', cliff: '#b98d5e', cliffB: '#94693f', trunk: '#8a6242', rock: '#a69a88', wood: '#a8693a', woodD: '#6d4327', soil: '#a87f54',
   mint: '#cfeadd', mintD: '#7fbfa4', peach: '#ffd9bf', peachD: '#e79a72', lemon: '#fff0b8', lemonD: '#e2b94c', sky: '#d3e8f8', skyD: '#7fb0d8', roofW: '#f2efe8',
   cream: '#fbeed3', white: '#ffffff', wall: '#f3e2c4', wallB: '#e7eef2', stone: '#bdb6a8', stoneD: '#968f82', concrete: '#c4c6c4', concreteD: '#9ea3a4', asphalt: '#7c868c',
   win: '#7fc4e6', winD: '#3f7ea6', winY: '#ffe08a', glass: '#7cc3e4', glassD: '#4f9cc6', tan: '#e2bf9b', tanD: '#b98f69', ink: '#3a302b', steel: '#8d99a5', steelD: '#66727e',
   red: '#e5383b', redD: '#a81f25', blue: '#2f7fe0', blueD: '#1c579f', yellow: '#ffc928', orange: '#f08a24', green: '#4fae4a', gold: '#f2c230', pink: '#ff9ec2',
   onion: '#e3a24a', nasu: '#6a479f', grape: '#7d4bb0', mikan: '#ff971c', brown: '#7a3b1c', batter: '#dd9040', teal: '#3f8d80', hull: '#1f6fb0', skin: '#f2e3c6',
 };
-// 季節で変わる色
-const SEASON = {
-  spring: { grassA: '#a9dc72', hillA: '#8fcd5d', hillB: '#74b84f', hillC: '#5fa246', peak: '#a7a07c', leaf: '#6cc24a', leafB: '#8bd65f', bloom: '#ffa9c8', bloomB: '#ffd0e0', pine: '#3f8f4d', pineB: '#56a55c', field: '#a4d565', crop: '#5da13c', rice: '#8fd3cd', riceB: '#6fbf6a', roofR: '#e0634a', roofB: '#4b86c2', roofN: '#8a7362', cap: '#8bd65f', capP: '#56a55c', },
-  summer: { grassA: '#7fca5c', hillA: '#5fb24c', hillB: '#4a9d43', hillC: '#3a873b', peak: '#8f9770', leaf: '#3da047', leafB: '#5cb953', bloom: '#4bab4d', bloomB: '#6fc763', pine: '#2b7a45', pineB: '#3d9152', field: '#7cc34a', crop: '#3f8d33', rice: '#5cb850', riceB: '#46a043', roofR: '#e0634a', roofB: '#4b86c2', roofN: '#8a7362', cap: '#5cb953', capP: '#3d9152', },
-  autumn: { grassA: '#d8cd76', hillA: '#dba548', hillB: '#cf7f38', hillC: '#b9602f', peak: '#a08c68', leaf: '#b0b443', leafB: '#cfc552', bloom: '#e2552a', bloomB: '#f5903a', pine: '#5f8a48', pineB: '#749c52', field: '#d9b456', crop: '#a5803a', rice: '#f0c63f', riceB: '#d9a92c', roofR: '#d95c44', roofB: '#4b86c2', roofN: '#8a7362', cap: '#cfc552', capP: '#749c52', },
-  winter: { grassA: '#e9f1ee', hillA: '#cfdfda', hillB: '#b3ccc4', hillC: '#dfeaf0', peak: '#ffffff', leaf: '#6f9d86', leafB: '#8db59f', bloom: '#c5d0cd', bloomB: '#f6fafc', pine: '#4a8068', pineB: '#5f957b', field: '#dcdcc8', crop: '#b9b493', rice: '#d9dccb', riceB: '#c2c4a8', roofR: '#f3d9d4', roofB: '#d5e2ee', roofN: '#e4dfda', cap: '#ffffff', capP: '#ffffff', town: '#edf1ef', lot: '#f4f6f6' },
-};
 // 色を抑えずにそのまま使う色。駅の台と印、進む向きの矢印
 const SIGNAL = { deck: '#ffffff', deckD: '#8b949d', floor: '#eceff1', markPlus: PLUS, markMinus: MINUS, mark: MARK, go: '#ffc91f', goD: '#b98700', bed: '#ffffff', bedD: '#c9d0d6' };
-// 盤面は色を抑え、駒と貧乏神（vivid）だけはもとの色で見せる
-export const palette = (season, vivid) => { const all = { ...BASE, ...SEASON[season] }; return { ...(vivid ? all : Object.fromEntries(Object.entries(all).map(([k, v]) => [k, quiet(v)]))), ...SIGNAL }; };
-for (const name of [...Object.keys(palette('spring')), 'body', 'pest', ...LINES.map((l) => lineColor(l[1]))]) colorIndex(name);   // 色の番号は、立体を組み立てる前にすべて決めておく
+// 建物は色を抑え、自然は月ごとの色、駒と貧乏神（vivid）はもとの色で見せる
+export const palette = (month, vivid) => { const { name, sky, sun, waterA, waterB, ...nature } = lookOf(month); return { ...(vivid ? BASE : Object.fromEntries(Object.entries(BASE).map(([k, v]) => [k, quiet(v)]))), ...nature, ...SIGNAL }; };
+for (const name of [...Object.keys(palette(4)), 'body', 'pest', ...LINES.map((l) => lineColor(l[1]))]) colorIndex(name);   // 色の番号は、立体を組み立てる前にすべて決めておく
 
 const mold = (draw) => { const m = new Mold(120); draw(m); return m; };
 const each = (n, f) => { for (let i = 0; i < n; i++) f(i); };

@@ -47,7 +47,7 @@ export const ALLIES = {
   kame:    { name: 'コバンガメ', text: '決算の収益が1.5倍になる' },
   kitsune: { name: 'フダギツネ', text: '毎月、3回に1回カードを拾ってくる' },
   ryu:     { name: 'ヨドリュウ', text: 'プラスのマスのお金が2倍、マイナスのマスで失うお金が半分になる' },
-  oni:     { name: 'ドンガラ', text: 'サイコロを振ると、3回に1回、もう1個ふえる' },
+  oni:     { name: 'ドンガラ', text: 'サイコロの数が、3回に1回、1個ふえる' },
   iwa:     { name: 'イシガキン', text: 'ほかの人が自分に使ったカードを、2回に1回防ぐ' },
   buta:    { name: 'ホクホクブタ', text: '目的地に着いたときの到着金が1.5倍になる' },
 };
@@ -153,7 +153,7 @@ export function newGame({ seed, years, players }) {
     v: VERSION, rng: seed | 0, years, year: 1, month: 4, turn: 0, count: 0,
     step: 'act', used: false, steps: 0, stock: [],
     players: players.map((p) => ({ name: p.name, color: p.color, cpu: p.cpu || 0, at: RULES.startAt, cash: RULES.startCash, cards: [], pace: null, sale: 0, rest: 0, sealed: 0, safe: 0, goals: 0, haunted: 0, used: 0 })),   // goals から後ろは、エンディングの表彰に使う回数
-    owner: Array(DEEDS.length).fill(-1), goal: -1, pest: null, aim: -1, blocks: [], history: [], last: null, wild: [],   // history: 決算ごとの総資産  last: 前の決算の結果
+    owner: Array(DEEDS.length).fill(-1), goal: -1, pest: null, aim: -1, blocks: [], history: [], wild: [],   // history: 決算ごとの総資産
   };
   newGoal(s, []);
   settleWild(s);
@@ -319,8 +319,7 @@ function settle(s, ev) {
   s.players.forEach((q, p) => { q.cash += income[p]; q.cards = q.cards.filter((c) => c !== 'bill'); });   // 請求書は決算で片付く
   const assets = s.players.map((_, p) => assetsOf(s, p)), order = ranking(s), last = s.year === s.years;
   s.history.push(assets);
-  s.last = { year: s.year, income, assets, order, count: s.players.map((_, p) => deedsOf(s, p).length) };
-  ev.push({ k: 'settle', ...s.last });
+  ev.push({ k: 'settle', year: s.year, income, assets, order, count: s.players.map((_, p) => deedsOf(s, p).length) });
   if (last) { s.step = 'over'; ev.push({ k: 'over', order }); return; }
   const saved = [];
   s.players.forEach((q, p) => { if (q.cash < 0) { q.cash = 0; saved.push(p); } });

@@ -1,13 +1,9 @@
 // art.js — 盤面に置く絵（すべてこのゲームのために描いたオリジナル）。1マス＝100。
 // 季節ごとに木や畑の色が変わる。戻り値は { 記号: { w: 横のマス数, h: 絵の高さ, svg } }
 
+import { lookOf } from './seasons.js';
+
 const LINE = '#4a3a33';
-const SEASON = {
-  spring: { a: '#6fbf4b', b: '#8bd35f', bloom: '#ffb3cf', bloom2: '#ffd3e2', field: '#a7d86a', rice: '#8ccfc0', hill: '#79c356', hill2: '#96d66c', snow: 0 },
-  summer: { a: '#3f9b46', b: '#5fb757', bloom: '#4fa94c', bloom2: '#73c464', field: '#7cc04e', rice: '#58b04c', hill: '#4fa34c', hill2: '#6bba5c', snow: 0 },
-  autumn: { a: '#8fa83c', b: '#b5bf4a', bloom: '#e2602c', bloom2: '#f39236', field: '#d9b95a', rice: '#edc643', hill: '#c08a3a', hill2: '#dca648', snow: 0 },
-  winter: { a: '#4e8465', b: '#6a9c7c', bloom: '#a9b5ad', bloom2: '#f4f9fc', field: '#c9c2a0', rice: '#cfc6a6', hill: '#7f9f86', hill2: '#eef5f8', snow: 1 },
-};
 const g = (body, more = '') => `<g stroke="${LINE}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" ${more}>${body}</g>`;
 const p = (d, fill = 'none', more = '') => `<path d="${d}" fill="${fill}" ${more}/>`;
 const r = (x, y, w, h, fill, rx = 0, more = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${fill}" ${more}/>`;
@@ -23,8 +19,8 @@ const block = (h, wall, side, win, cols = 3) => ({ w: 1, h: h + 12, svg: shade(5
 const field = (soil, crop) => ({ w: 2, h: 76, svg: g(p('M8 12H196L192 70H4Z', soil)) + each([24, 42, 60], (y) => p(`M12 ${y}H188`, 'none', `stroke="${LINE}" stroke-opacity=".22" stroke-width="3"`)) + g(crop) });
 const row = (xs, ys, f) => each(ys, (y) => each(xs, (x) => f(x, y)));
 
-export function sprites(season) {
-  const S = SEASON[season], cap = (d) => (S.snow ? p(d, '#fff', NO) : '');
+export function sprites(month) {
+  const L = lookOf(month), S = { a: L.leaf, b: L.leafB, bloom: L.bloom, bloom2: L.bloomB, pine: L.pine, field: L.field, rice: L.rice, hill: L.hillB, hill2: L.hillA, snow: L.name === 'winter' }, season = L.name, cap = (d) => (S.snow ? p(d, '#fff', NO) : '');
   const tree = (a, b) => shade(50, 86, 27) + g(r(44, 62, 12, 24, '#8a6242', 2) + p('M50 14C70 12 84 28 80 44 86 62 68 72 50 70 32 72 14 62 20 44 16 28 30 12 50 14Z', a)) + c(40, 34, 13, b, NO) + c(60, 48, 8, b, NO);
   const castle = p('M14 98 30 62H170L186 98Z', '#b9b2a6') + p('M30 74H172M24 86H180M60 62V74M100 62V74M140 62V74M80 74V86M120 74V86', 'none', 'stroke-width="2" stroke-opacity=".5"') +
     r(48, 40, 104, 24, '#fdfaf2') + p('M34 44 56 26H144L166 44Q100 36 34 44Z', '#3f7f73') + r(66, 10, 68, 18, '#fdfaf2') + p('M54 14 74 -4H126L146 14Q100 6 54 14Z', '#3f7f73') + r(82, -20, 36, 16, '#fdfaf2') + p('M70 -16 86 -34H114L130 -16Q100 -23 70 -16Z', '#3f7f73') + p('M88 -36l-5 -8M112 -36l5 -8', 'none', 'stroke="#e6b422" stroke-width="5"') + r(92, 44, 16, 18, '#5b4638');
@@ -38,7 +34,7 @@ export function sprites(season) {
     // ── 木・畑・山
     t: { w: 1, h: 96, svg: tree(S.a, S.b) + cap('M28 26C34 12 66 12 72 26 62 32 58 24 50 30 42 24 36 34 28 26Z') },
     s: { w: 1, h: 96, svg: tree(S.bloom, S.bloom2) },
-    p: { w: 1, h: 104, svg: shade(50, 95, 24) + g(r(45, 78, 10, 16, '#7d5a3d') + p('M50 4 72 38H62L80 60H66L84 82H16L34 60H20L38 38H28Z', S.a)) + cap('M50 4 62 23C54 30 46 18 38 23Z') },
+    p: { w: 1, h: 104, svg: shade(50, 95, 24) + g(r(45, 78, 10, 16, '#7d5a3d') + p('M50 4 72 38H62L80 60H6684 82H16L34 60H20L38 38H28Z', S.pine)) + cap('M50 4 62 23C54 30 46 18 38 23Z') },
     b: { w: 1, h: 60, svg: g(p('M14 50C6 34 24 22 34 30 42 14 62 16 66 30 82 24 94 38 86 50Z', S.b)) + c(34, 38, 4, S.bloom, NO) + c(52, 32, 4, S.bloom, NO) + c(68, 40, 4, S.bloom, NO) },
     f: { w: 1, h: 78, svg: g(p('M8 12H96L92 72H4Z', S.field)) + each([24, 38, 52, 64], (y) => p(`M14 ${y}H86`, 'none', `stroke="#4c7a35" stroke-width="5" stroke-dasharray="1 11" stroke-linecap="round"`)) },
     y: { w: 1, h: 78, svg: g(p('M8 12H96L92 72H4Z', S.rice)) + p('M50 12 48 72M6 42H94', 'none', `stroke="#8a7446" stroke-width="4"`) + row([20, 34, 64, 78], [28, 58], (x, y) => p(`M${x} ${y}v-8M${x} ${y}l-5 -6M${x} ${y}l5 -6`, 'none', 'stroke="#fff" stroke-opacity=".55" stroke-width="2.5"')) },
@@ -54,7 +50,7 @@ export function sprites(season) {
     U: { w: 1, h: 240, svg: shade(52, 232, 38) + g(p('M16 232V110H30V50H46V10H78V232Z', '#a9d3e6') + p('M78 10 90 18V226L78 232Z', '#6fa6c2')) + each([30, 50, 70, 90, 110, 130, 150, 170, 190, 210], (y) => p(`M${y < 50 ? 48 : y < 110 ? 32 : 18} ${y}H76`, 'none', 'stroke="#fff" stroke-width="3" opacity=".8"')) },
     W: { w: 2, h: 146, svg: `<g transform="translate(0 20)">${shade(100, 121, 60)}${g(wheel)}</g>` },
     P: { w: 2, h: 88, svg: g(p('M4 16H198L192 82H2Z', '#9aa4aa')) + p('M14 48H188', 'none', 'stroke="#fff" stroke-width="5" stroke-dasharray="16 12"') + g(p('M36 44C40 32 60 30 78 30H150C172 30 186 38 186 46 186 54 172 56 150 56H60Z', '#fff') + p('M88 48 60 78H80L122 50Z', '#dfe7ec') + p('M96 32 78 8H94L122 31Z', '#dfe7ec') + p('M36 44 24 14H42L62 32Z', '#1f9ad6')) + each([90, 104, 118, 132, 146], (x) => c(x, 40, 3.5, '#4b87a8', NO)) },
-    V: { w: 1, h: 120, svg: g(p('M4 114V52C18 26 34 18 50 18S84 28 96 52V114Z', '#9b8a72') + p('M36 24H64V96H36Z', '#c9ecfa')) + p('M44 28V94M55 32V96', 'none', 'stroke="#fff" stroke-width="5"') + c(38, 104, 9, '#fff', NO) + c(54, 106, 11, '#fff', NO) + c(68, 104, 7, '#fff', NO) + g(c(14, 44, 15, season === 'autumn' ? '#e2602c' : S.a) + c(86, 44, 15, season === 'autumn' ? '#f39236' : S.b)) },
+    V: { w: 1, h: 120, svg: g(p('M4 114V52C18 26 34 18 50 18S84 28 96 52V114Z', '#9b8a72') + p('M36 24H64V96H36Z', '#c9ecfa')) + p('M44 28V94M55 32V96', 'none', 'stroke="#fff" stroke-width="5"') + c(38, 104, 9, '#fff', NO) + c(54, 106, 11, '#fff', NO) + c(68, 104, 7, '#fff', NO) + g(c(14, 44, 15, ['spring', 'autumn'].includes(season) ? S.bloom : S.a) + c(86, 44, 15, ['spring', 'autumn'].includes(season) ? S.bloom2 : S.b)) },
     O: { w: 2, h: 170, svg: g(p('M16 158C2 110 26 78 42 66 34 26 70 6 100 6S166 26 158 66C174 78 198 110 184 158Z', '#69bfe0') + p('M44 144C38 116 54 92 72 78 48 50 72 20 100 20S152 50 128 78C146 92 162 116 156 144Z', S.a)) + c(100, 48, 20, S.b, NO) + p('M84 90H116L132 132H68Z', S.b, NO) },
     L: { w: 1, h: 140, svg: shade(50, 132, 30) + g(p('M30 132 38 42H62L70 132Z', '#fff') + p('M36 66H64L66 88H34Z', '#e8505b') + r(34, 24, 32, 18, '#ffe27a', 2) + p('M30 26 50 6 70 26Z', '#e8505b') + r(22, 124, 56, 10, '#b9b2a6', 3)) },
     R: { w: 2, h: 90, svg: g(p('M4 80C30 74 170 74 196 80L192 88H8Z', '#69bfe0', NO) + p('M10 74C50 14 150 14 190 74H164C140 44 60 44 36 74Z', '#e04a35') + p('M22 60 14 44C54 -2 146 -2 186 44L178 60M44 34V14M72 20V2M100 16V-2M128 20V2M156 34V14', 'none', 'stroke="#c23a28" stroke-width="6"')) },

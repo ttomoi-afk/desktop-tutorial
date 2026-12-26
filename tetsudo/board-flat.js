@@ -1,32 +1,34 @@
 // board-flat.js — 平面の盤面（canvas）。立体表示（board.js）が動かない端末と、「かるい表示」を選んだときに使う。
 // 地形と線路は少し広めに描いた「下絵」を使い回し、駒や印だけを毎回描く。
-import { BOARD, LINES, TRACKS, headingOf, wayOf } from './map.js';
+import { BOARD, LINES, LINK, TRACKS, headingOf, wayOf } from './map.js';
 import { OBJECTS } from './land.js';
 import { TRAIN, sprites } from './art.js';
 import { FORM_COLOR, PEST } from './icons.js';
-import { GO, GOAL, INK, MARK, MINUS, PLUS, ROOF, WATER, lineColor, nextStage, quiet, stageOf, stageSizes, hopAt, noEntry, ringAt } from './look.js';
+import { GO, GOAL, INK, MARK, MINUS, PLUS, ROOF, allyMark, face, lineColor, nextStage, quiet, stageOf, stageSizes, hopAt, noEntry, ringAt } from './look.js';
+import { lookOf } from './seasons.js';
 import { COLS, GUIDE, KY, ROWS, at, crossings, decks, labels, wet } from './layout.js';
 
 const FONT = '"M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Yu Gothic UI", sans-serif', FAR = 15;   // FAR: これより引くと、地形・路線・駅だけの簡単な表示にする
-const GRASS = { spring: ['#a9dc72', '#d3e0bd'], summer: ['#7fca5c', '#d3e0bd'], autumn: ['#d8cd76', '#d3e0bd'], winter: ['#e9f1ee', '#edf1ef'] };   // 野山, 市街地（quiet で淡くして使う）
 const pos = (id) => [BOARD[id].x, BOARD[id].y * KY];
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function createBoard(canvas, { onStation, onStage = () => {} }) {
   const ctx = canvas.getContext('2d'), layer = document.createElement('canvas'), lx = layer.getContext('2d');
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  let season = 'spring', owners = [], fresh = false, area = null;   // area: 下絵が覆う範囲と倍率
+  let month = 4, look = lookOf(4), owners = [], fresh = false, area = null;   // area: 下絵が覆う範囲と倍率
 
   // ── 絵の読み込みと、倍率ごとの下ごしらえ
   const pictures = new Map();                            // 名前 → { img, w, h }
+  let stock = { z: 0, map: new Map() }, drawn = 0;
+  const wanted = new Map();                              // 名前 → いま出したい絵。同じ絵は読み直さず、新しい絵がそろうまでは前の絵を出しておく
   const load = (key, svg, w, h, x0 = 0, y0 = 0) => {
+    if (wanted.get(key) === svg) return; wanted.set(key, svg);
     const img = new Image();
-    img.onload = () => { pictures.set(key, { img, w, h }); fresh = false; paint(); };
+    img.onload = () => { if (wanted.get(key) !== svg) return; pictures.set(key, { img, w, h }); stock.map.delete(key); drawn++; fresh = false; paint(); };
     img.src = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w * 100}" height="${h * 100}" viewBox="${x0} ${y0} ${w * 100} ${h * 100}">${svg}</svg>`)}`;
   };
-  const loadSeason = (name) => { if (pictures.has(name)) return; pictures.set(name, true); for (const [k, s] of Object.entries(sprites(name))) load(name + k, s.svg.replace(/#[0-9a-f]{6}/g, quiet), s.w + 0.1, s.h / 100 + 0.1, -5, -5); };
+  const loadMonth = () => { const own = new Set(Object.values(look)); for (const [k, s] of Object.entries(sprites(month))) load(k, s.svg.replace(/#[0-9a-f]{6}/g, (v) => (own.has(v) ? v : quiet(v))), s.w + 0.1, s.h / 100 + 0.1, -5, -5); };
   for (const [f, c] of Object.entries(FORM_COLOR)) load('pest-' + f, PEST.replaceAll('var(--pest)', c), 1, 1);
-  let stock = { z: 0, map: new Map() };
   function stamp(c, key, x, y, z, flip) {                // x, y は絵の左下
     const pic = pictures.get(key); if (!pic?.img) return;
     const zz = Math.round(z * dpr); if (stock.z !== zz) stock = { z: zz, map: new Map() };
@@ -45,6 +47,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
   function rail(c, t, far) {
     const list = [...new Set(t.lines.map((l) => lineColor(LINES[l][1])))], [p0, p1] = [t.way[0], t.way.at(-1)], colors = p1[0] - p0[0] + p1[1] - p0[1] < 0 ? list.reverse() : list;
     const w = far ? 0.6 : 0.38, line = (width, color) => { c.lineWidth = width; c.strokeStyle = color; c.stroke(); };
+    if (LINES[t.lines[0]][1] === LINK) { if (!far) { line(0.5, 'rgb(255 255 255 / .75)'); } c.setLineDash([0.34, 0.26]); line(far ? 0.5 : 0.24, lineColor(LINK)); c.setLineDash([]); return; }   // 船・バス・徒歩
     if (!far) { line(0.6, '#c9d0d6'); line(0.54, '#ffffff'); }
     // 外側から細くしながら重ねると、2色までは左右対称の帯、3色以上は中心から順の帯になる
     colors.forEach((color, i) => line(w * (1 - i / colors.length), color));
@@ -75,12 +78,12 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
     if (layer.width !== W || layer.height !== H) { layer.width = W; layer.height = H; }
     c.setTransform(z * dpr, 0, 0, z * dpr, -x0 * z * dpr, -y0 * z * dpr); c.lineJoin = 'round'; c.lineCap = 'butt';
     const cx0 = Math.floor(x0 - 0.5), cx1 = Math.ceil(x0 + w + 0.5), cy0 = Math.floor(y0 / KY - 0.5), cy1 = Math.ceil((y0 + h) / KY + 0.5), e = 0.6 / z;
-    const [grass, town] = GRASS[season].map(quiet);
-    c.fillStyle = WATER[1]; c.fillRect(x0, y0, w, h);
+    const grass = look.grassA, town = look.town;
+    c.fillStyle = look.waterB; c.fillRect(x0, y0, w, h);
     for (let y = cy0; y <= cy1; y++) for (let x = cx0; x <= cx1; x++) {
       const g = at(x, y), X = x - 0.5, Y = (y - 0.5) * KY;
       if (g === '~' || g === 'r') {
-        if (g === 'r') { c.fillStyle = WATER[0]; c.fillRect(X, Y, 1 + e, KY + e); }
+        if (g === 'r') { c.fillStyle = look.waterA; c.fillRect(X, Y, 1 + e, KY + e); }
         continue;
       }
       const u = wet(x, y - 1), d = wet(x, y + 1), l = wet(x - 1, y), r = wet(x + 1, y);
@@ -108,7 +111,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
     for (let y = cy0; y <= cy1 + 3; y++) {
       for (const s of rows.get(y) || []) tile(c, s, far);
       const line = OBJECTS[y]; if (!line || far) continue;
-      for (let x = Math.max(0, cx0 - 3); x <= Math.min(cx1, line.length - 1); x++) if (line[x] !== ' ') stamp(c, season + line[x], x - 0.55, (y + 0.5) * KY + 0.02, z);
+      for (let x = Math.max(0, cx0 - 3); x <= Math.min(cx1, line.length - 1); x++) if (line[x] !== ' ') stamp(c, line[x], x - 0.55, (y + 0.5) * KY + 0.02, z);
     }
   }
 
@@ -132,8 +135,8 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
     const k = cam.z * dpr, R = 9;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true;
     if (moving && !inside) {
-      if (roughFor !== season + pictures.size + owners) { roughFor = season + pictures.size + owners; drawLayer(-R, -R, COLS + R * 2, ROWS * KY + R * 2, 7, rough, rx); }
-      ctx.fillStyle = quiet(GRASS[season][0]); ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.drawImage(rough, (-R - v.x) * k, (-R - v.y) * k, (COLS + R * 2) * k, (ROWS * KY + R * 2) * k);
+      if (roughFor !== `${month}/${drawn}/${owners}`) { roughFor = `${month}/${drawn}/${owners}`; drawLayer(-R, -R, COLS + R * 2, ROWS * KY + R * 2, 7, rough, rx); }
+      ctx.fillStyle = look.grassA; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.drawImage(rough, (-R - v.x) * k, (-R - v.y) * k, (COLS + R * 2) * k, (ROWS * KY + R * 2) * k);
     }
     ctx.drawImage(layer, (area.x - v.x) * k, (area.y - v.y) * k, area.w * k, area.h * k);
     ctx.setTransform(k, 0, 0, k, -v.x * k, -v.y * k);
@@ -190,7 +193,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
   document.fonts?.ready.then(() => { fresh = false; paint(); });
 
   // ── 駒と印
-  let tokens = [], front = 0, goal = -1, ends = [], trail = null, nexts = [], blocks = [], rings = [], hop = null;   // rings: 効果を受けた駒の輪 hop: はねている駒
+  let tokens = [], front = 0, goal = -1, ends = [], trail = null, nexts = [], blocks = [], rings = [], hop = null, allies = [];   // rings: 効果を受けた駒の輪 hop: はねている駒
   const slot = (i, n) => (n < 2 ? [0, 0] : [[-0.34, -0.12], [0.34, -0.12], [-0.34, 0.24], [0.34, 0.24]][i]);
   function overlay(c, v) {
     const beat = calm ? 0.5 : (Math.sin(performance.now() / 260) + 1) / 2, k = Math.max(1, 15 / cam.z);   // 引いて見たときも駒と印は小さくしすぎない
@@ -222,6 +225,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
         name(s.id, big, l.x + (side ? Math.sign(l.x - s.x) * l.w * more / 2 : 0), l.y + (side ? 0 : Math.sign(l.y - s.y * KY) * l.h * more / 2));
       }
     } else for (const id of [goal, ...GUIDE]) if (id >= 0) { if (id !== goal && !used.pins) { used.pins = true; for (const t of tokens) used.push([t.x - 0.6 * k, t.y - 1.2 * k, t.x + 0.6 * k, t.y + 0.2 * k]); } const [x, y] = pos(id); name(id, { w: ([...BOARD[id].name].length * 12 + 10) * q, h: 18 * q, size: 12 * q, big: true }, x, y + 16 * q); }
+    for (const w of allies) { const s = BOARD[w.at]; allyMark(c, face(w.who, paint), s.x + s.w + 0.5, (s.y - s.h - 0.75) * KY, Math.min(26 * q, Math.max(11 * q, 0.36)), w.color); }
     for (const id of blocks) { const [x, y] = pos(id); noEntry(c, x, y - 0.3, 0.42 * k); }
     const t0 = performance.now(); if (hop && t0 > hop.t0 + hop.ms) hop = null;
     rings = rings.filter((o) => { const t = (t0 - o.t0) / o.ms, on = tokens[o.i]; if (t >= 1 || !on) return false; const { r, a } = ringAt(t, calm); c.globalAlpha = a; c.beginPath(); c.ellipse(on.x, on.y - 0.2, r * k, r * k * 0.8, 0, 0, 7); c.lineWidth = 0.17 * k; c.strokeStyle = o.color; c.stroke(); c.globalAlpha = 1; return true; });
@@ -251,7 +255,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
     setPlayers(players) {
       tokens = players.map((q, i) => { pictures.delete('train' + i); load('train' + i, TRAIN(q.color), 1.36, 1); return { x: 0, y: 0, color: q.color, letter: [...q.name][0] || '?', flip: false, pest: '' }; });
     },
-    setSeason(name) { if (season !== name || !pictures.has(name)) { season = name; loadSeason(name); fresh = false; paint(); } },
+    setMonth(n) { if (month === n && wanted.has('t')) return; month = n; look = lookOf(n); loadMonth(); fresh = false; paint(); },
     // 状態に合わせて駒を置く。here を渡すと、手番の人だけその駅に置く（1マスずつ進めている途中）
     sync(s, here) {
       const byPlace = new Map();
@@ -262,6 +266,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
     },
     place(i, id) { const [x, y] = pos(id); tokens[i].x = x; tokens[i].y = y; front = i; paint(); },
     setGoal(id) { goal = id; paint(); },
+    setAllies(list) { allies = list; paint(); },
     setBlocks(ids) { if (blocks.join() !== ids.join()) { blocks = ids; paint(); } },
     // 効果を受けた人の駒に、広がる輪を出す
     ping(list, color, ms = 1500) { for (const i of list) rings.push({ i, color, t0: performance.now(), ms }); paint(); },
