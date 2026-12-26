@@ -1,8 +1,8 @@
 // test-engine.mjs — ルールの自己テスト。`node tetsudo/test-engine.mjs` で実行。
 // 依存なし。失敗があれば終了コード1。
-import { BOARD, CITY_IDS, DEEDS, HALTS, LINES, STATIONS, TRACKS, deedsAt, distancesFrom, idOf, stationAhead, wayOf } from './map.js';
+import { BOARD, CITY_IDS, DEEDS, HALTS, LINES, STATIONS, TRACKS, LINK, deedsAt, distancesFrom, headingOf, idOf, regionOf, stationAhead, wayOf } from './map.js';
 import { GROUND, OBJECTS } from './land.js';
-import { choices, CARDS, FORMS, RULES, act, assetsOf, costOf, cpuAction, destinations, grabCost, humans, incomeOf, isMonopoly, newGame, nextSteps, offers, pathTo, whyNot } from './engine.js';
+import { ALLIES, choices, CARDS, FORMS, RULES, act, assetsOf, costOf, cpuAction, destinations, escorts, grabCost, hasAlly, humans, incomeOf, isMonopoly, newGame, nextSteps, offers, pathTo, whyNot } from './engine.js';
 import { KINDS } from './cards.js';
 
 let ok = 0, ng = 0;
@@ -148,7 +148,7 @@ eq('中央線と阪神が九条で乗り換え', BOARD[at('九条')].lines.map((
   { const s = game(); s.players[0].cards = ['d2', 'd3']; act(s, { t: 'drop', p: 0, c: 'd2' }); eq('カードを捨てても番は進まない', [s.players[0].cards, s.used, s.step, s.turn], [['d3'], false, 'act', 0]); }
   for (const [c, to] of Object.entries({ slow: 1, crawl: 1, far: 1, trade: 1, steal: 1, seal: 1, swap: 1, purse: 1, bill: 1, sleep: null, smash: null })) { const [s, ev, p] = use(c, to, (s) => { s.players[1].cards = ['d3', 'shield']; }); eq(`${CARDS[c].name}は身代わり地蔵で防げる`, [ev.some((e) => e.k === 'shield' && e.p === 1), p[1].cards, p[1].pace, p[1].rest, p[1].sealed, p[1].at, p[1].cash, s.step], [true, ['d3'], null, 0, 0, RULES.startAt, RULES.startCash, 'act']); }
   { const s = moving(game([0, 0, 0]), 'コスモスクエア', 2); s.goal = at('大阪港'); s.players[0].cards = ['twice']; s.players[1].cards = ['share']; act(s, { t: 'move', p: 0, to: at('大阪港') }); eq('お祝い2倍券とおすそわけ券', s.players.map((p) => [p.cash - RULES.startCash, p.cards.length]), [[60000, 0], [30000, 0], [0, 0]]); }
-  { const s = game(); s.players[0].sale = 90; eq('9割引はいちばん高い1件だけ', costOf(s, 0, deedsAt[at('高井田')]), 30000 + 30000 + 8000); s.players[0].cards = ['half']; yes('9割引のときに半額は使えない', whyNot(s, 0, 'half') !== '' && act(s, { t: 'card', p: 0, c: 'half' }) === null); }
+  { const s = game(); s.players[0].sale = 90; eq('9割引はいちばん高い1件だけ', costOf(s, 0, deedsAt[at('高井田')]), 1000 + 10000 + 30000 + 30000 + 8000); s.players[0].cards = ['half']; yes('9割引のときに半額は使えない', whyNot(s, 0, 'half') !== '' && act(s, { t: 'card', p: 0, c: 'half' }) === null); }
 }
 // ── 目的地・貧乏神
 {
@@ -169,7 +169,22 @@ eq('中央線と阪神が九条で乗り換え', BOARD[at('九条')].lines.map((
   const t = moving(game([0, 0]), 'コスモスクエア', 3);
   t.goal = at('岸和田'); t.pest = { on: 1, age: 1, form: 'normal', left: 0 }; t.players[1].at = at('大阪港');
   act(t, { t: 'move', p: 0, to: at('朝潮橋') });
-  eq('付いていない人が追い越しても移らない', t.pest.on, 1);
+  eq('貧乏神の上を通った人が、貧乏神を連れていく', t.pest.on, 0);
+  { // 連れていった先で別の人に会うと、その人に移る。盤面: コスモスクエア―(途中)―大阪港―朝潮橋―弁天町
+    const u = moving(game([0, 0, 0]), 'コスモスクエア', 4); u.goal = at('岸和田'); u.pest = { on: 1, age: 1, form: 'big', left: 3 }; u.players[1].at = at('大阪港'); u.players[2].at = at('朝潮橋');
+    const path = ['コスモスクエア', 'コスモスクエア〜大阪港間', '大阪港', '朝潮橋', '弁天町'].map(at); eq('受け渡しの順番', escorts(u, 0, path), [[1, 0], [0, 2]]);
+    const ev = act(u, { t: 'move', p: 0, path }); eq('通った順に移り、姿は変わらない', [ev.filter((e) => e.k === 'pestMove').map((e) => [e.from, e.p]), u.pest.on, u.pest.form], [[[1, 0], [0, 2]], 2, 'big']);
+  }
+  { // 止まっただけでも連れていく。手前で止まれば移らない
+    const go = (n) => { const u = moving(game([0, 0]), 'コスモスクエア', n); u.goal = at('岸和田'); u.pest = { on: 1, age: 1, form: 'normal', left: 0 }; u.players[1].at = at('大阪港'); act(u, { t: 'move', p: 0, to: at(n === 2 ? '大阪港' : 'コスモスクエア〜大阪港間') }); return u.pest.on; };
+    eq('同じマスに止まると移り、手前なら移らない', [go(2), go(1)], [0, 1]);
+  }
+  { // 同じ行き先へ行く道が2つあるなら、貧乏神を連れてこない道を選ぶ
+    let tried = 0, bad = 0;
+    for (const from of CITY_IDS.slice(0, 40)) { const u = game([0, 0]); u.players[0].at = from; const free = destinations(u, 0, 6); for (const [to, end] of free) { const mid = pathTo(end)[3]; if (mid === from || mid === to) continue; u.pest = { on: 1, age: 1, form: 'normal', left: 0 }; u.players[1].at = mid; const e = destinations(u, 0, 6).get(to), got = escorts(u, 0, pathTo(e)).at(-1)?.[1] ?? 1; tried++; if (got !== e.on) bad++; u.pest = null; } }
+    yes(`行き先の道と、貧乏神の行方が合う（${tried}通り）`, tried > 200 && !bad);
+  }
+  { const u = game([0, 0]); u.players[0].cards = ['chase']; u.goal = at('岸和田'); u.players[1].at = at('堺'); u.pest = { on: 1, age: 0, form: 'normal', left: 0 }; act(u, { t: 'card', p: 0, c: 'chase', to: 1 }); eq('おいかけ便で貧乏神のいる人の所へ飛ぶと、連れていく', u.pest.on, 0); }
 }
 {
   const s = game(); s.step = 'city'; s.players[0].at = at('なんば'); s.pest = { on: 0, age: 0, form: 'big', left: 2 }; s.players[0].cards = ['guard'];
@@ -199,16 +214,16 @@ eq('中央線と阪神が九条で乗り換え', BOARD[at('九条')].lines.map((
 {
   const s = game(); s.players[0].at = at('高井田'); s.step = 'city'; s.players[0].cash = 200000; s.players[0].sale = 50;
   const ids = deedsAt[at('高井田')];
-  eq('半額はいちばん高い1件', costOf(s, 0, ids), 30000 + 30000 + 40000);
+  eq('半額はいちばん高い1件', costOf(s, 0, ids), 1000 + 10000 + 30000 + 30000 + 40000);
   eq('ほかの駅の物件は買えない', act(s, { t: 'buy', p: 0, ids: [deedsAt[at('堺')][0]] }), null);
   yes('独占', act(s, { t: 'buy', p: 0, ids }).find((e) => e.k === 'buy').monopoly && isMonopoly(s, at('高井田')) && !s.players[0].sale);
-  eq('独占の収益は2倍', incomeOf(s, 0), 2 * (2700 + 2700 + 4800));
-  eq('総資産は所持金と定価の合計', assetsOf(s, 0), 100000 + 140000);
+  eq('独占の収益は2倍', incomeOf(s, 0), 2 * (800 + 1000 + 2700 + 2700 + 4800));
+  eq('総資産は所持金と定価の合計', assetsOf(s, 0), 89000 + 151000);
   eq('持ち主がいる物件は買えない', act(Object.assign(s, { turn: 1, step: 'city' }, s.players[1].at = at('高井田')), { t: 'buy', p: 1, ids: [ids[0]] }), null);
 }
 {
   const s = game(); s.players[0].at = at('なんば'); s.step = 'city'; s.players[0].cash = -500;
-  const [cheap] = deedsAt[at('高井田')]; s.owner[cheap] = 0;
+  const cheap = deedsAt[at('高井田')][2]; s.owner[cheap] = 0;
   act(s, { t: 'end', p: 0 });
   eq('借金は物件を80%で売って返す', [s.players[0].cash, s.owner[cheap]], [-500 + 24000, -1]);
 }
@@ -219,6 +234,37 @@ eq('中央線と阪神が九条で乗り換え', BOARD[at('九条')].lines.map((
   s.month = 3; s.turn = 1; s.step = 'city'; act(s, { t: 'end', p: 1 });
   eq('最終年の決算で終わる', [s.step, s.history.length, act(s, { t: 'roll', p: 0 })], ['over', 2, null]);
 }
+{
+  const s = game([0, 0], 2); s.owner[deedsAt[at('堺')][0]] = 1; s.month = 3; s.turn = 1; s.step = 'shop'; act(s, { t: 'end', p: 1 });
+  eq('決算の結果を残す（相手の資産は、次の決算までこれだけを見せる）', [s.last.year, s.last.count, s.last.assets.length, s.last.income[1] > 0], [1, [0, 1], 2, true]);
+}
+// ── 地域と物件、つながり
+{
+  const areas = {}; for (const d of DEEDS) (areas[regionOf[d.at]] ??= []).push(d.price);
+  yes('どの地域にも、1000万〜3億円の物件が30件以上ある', Object.keys(areas).length === 7 && Object.values(areas).every((l) => l.filter((v) => v >= 1000 && v <= 30000).length >= 30));
+  yes('安い・中くらい・高めが、どの地域にもそろっている', Object.values(areas).every((l) => [[1000, 3000], [4000, 10000], [11000, 30000]].every(([a, b]) => l.filter((v) => v >= a && v <= b).length >= 8)));
+  const alive = new Set(BOARD.map((s) => s.id)); for (let cut = true; cut;) { cut = false; for (const id of [...alive]) if (BOARD[id].next.filter((n) => alive.has(n)).length < 2) { alive.delete(id); cut = true; } }
+  yes(`ぐるっと回れるマスが8割以上（${alive.size}/${BOARD.length}）`, alive.size > BOARD.length * 0.8);
+  const links = LINES.filter((l) => l[1] === LINK).flatMap(([, , l]) => l.split(' '));
+  yes('渡し船・バス・徒歩のつながりでは、進む向きが重ならない', links.every((n) => { const s = BOARD[idOf[n]], dirs = s.next.map((x) => headingOf(s.id, x)); return new Set(dirs).size === dirs.length; }));
+}
+// ── 仲間になるモンスター
+{
+  const all = Array.from({ length: 60 }, (_, i) => deal([0, 0], 3, i * 977 + 5).wild);
+  yes('毎ゲーム、別々の地域に4体いる', all.every((w) => w.length === 4 && new Set(w.map((x) => x.who)).size === 4 && new Set(w.map((x) => regionOf[x.at])).size === 4 && w.every((x) => BOARD[x.at].kind === 'city' && x.by === -1 && ALLIES[x.who])));
+  yes('すみかと顔ぶれは、ゲームごとに変わる', new Set(all.flat().map((x) => x.at)).size > 15 && new Set(all.flat().map((x) => x.who)).size === Object.keys(ALLIES).length);
+  const home = at('高井田'), ids = deedsAt[home];
+  // who のすみかを高井田にして、席0が独占している状態を作る
+  const pet = (who, set, cpus = [0, 0]) => { const s = game(cpus, 3, 11); s.goal = at('岸和田'); s.wild = [{ at: home, who, by: -1 }]; s.players[0].at = home; s.step = 'city'; s.players[0].cash = 151000; const ev = act(s, { t: 'buy', p: 0, ids }); s.turn = 0; s.step = 'act'; set?.(s); return [s, ev]; };
+  { const [s, ev] = pet('kame'); eq('独占すると仲間になる', [ev.find((e) => e.k === 'join'), hasAlly(s, 0, 'kame'), hasAlly(s, 1, 'kame')], [{ k: 'join', p: 0, who: 'kame', at: home }, true, false]); eq('コバンガメは収益1.5倍', incomeOf(s, 0), 24000 * 1.5);
+    s.owner[ids[0]] = -1; s.step = 'shop'; s.pest = { on: 0, age: 0, form: 'normal', left: 0 }; const back = act(s, { t: 'end', p: 0 }); eq('独占がくずれると、すみかへ帰る', [back.some((e) => e.k === 'stray' && e.who === 'kame'), s.wild[0].by, hasAlly(s, 0, 'kame')], [true, -1, false]); }
+  { const s = game([0, 0], 3, 11); s.wild = [{ at: home, who: 'tako', by: -1 }]; s.players[0].at = home; s.step = 'city'; s.players[0].cash = 151000; const ev = act(s, { t: 'buy', p: 0, ids: ids.slice(1) }); eq('1件でも足りなければ仲間にならない', [ev.some((e) => e.k === 'join'), s.wild[0].by], [false, -1]); }
+  { const [s] = pet('tako', (s) => { s.step = 'shop'; }), cash = s.players[0].cash, e = act(s, { t: 'end', p: 0 }).find((x) => x.k === 'ally'); yes('タコボンはお金を拾う', e.who === 'tako' && e.amount >= RULES.find[0] && e.amount <= RULES.find[1] && s.players[0].cash === cash + e.amount); }
+  { let got = 0, off = 0; for (let i = 0; i < 300; i++) { const [s] = pet('kitsune', (s) => { s.step = 'shop'; s.rng = i * 7919; }); got += act(s, { t: 'end', p: 0 }).some((e) => e.k === 'ally'); const [q] = pet('tora', (s) => { s.step = 'shop'; s.rng = i * 7919; s.pest = { on: 0, age: 0, form: 'big', left: 3 }; }); off += act(q, { t: 'end', p: 0 }).some((e) => e.what === 'chased'); } yes(`フダギツネは3回に1回ほど（${got}/300）、トラバンは2回に1回ほど（${off}/300）`, got > 70 && got < 130 && off > 120 && off < 180); }
+  { const sum = (who, kind) => { let n = 0; for (let i = 0; i < 80; i++) { const id = BOARD.find((b) => b.kind === kind).id, from = BOARD[id].next[0]; const [s] = pet(who, (s) => { s.step = 'move'; s.steps = 1; s.players[0].at = from; s.rng = i * 7919; }); n += act(s, { t: 'move', p: 0, path: [from, id] }).find((e) => e.k === kind).amount; } return n; }; const near = (a, b) => Math.abs(a / b - 1) < 0.03; yes('ヨドリュウはプラス2倍・マイナス半分', near(sum('ryu', 'plus'), 2 * sum('kame', 'plus')) && near(sum('ryu', 'minus'), sum('kame', 'minus') / 2)); }
+  { let more = 0, stop = 0; for (let i = 0; i < 300; i++) { const [s] = pet('oni', (s) => { s.rng = i * 7919; }); more += act(s, { t: 'roll', p: 0 })[0].dice.length - 1; const [q] = pet('iwa', (s) => { s.rng = i * 7919; s.turn = 1; s.players[1].cards = ['slow']; }); stop += act(q, { t: 'card', p: 1, c: 'slow', to: 0 }).some((e) => e.k === 'shield' && e.who === 'iwa'); } yes(`ドンガラは3回に1回ほど（${more}/300）、イシガキンは2回に1回ほど（${stop}/300）`, more > 70 && more < 130 && stop > 120 && stop < 180); }
+  { const [s] = pet('buta', (s) => { s.goal = at('大阪港'); s.step = 'move'; s.steps = 2; s.players[0].at = at('コスモスクエア'); }); eq('ホクホクブタは到着金1.5倍', act(s, { t: 'move', p: 0, to: at('大阪港') }).find((e) => e.k === 'arrive').amount, 45000); }
+}
 // ── 席の交代
 {
   const s = game([0, 0]);
@@ -227,15 +273,15 @@ eq('中央線と阪神が九条で乗り換え', BOARD[at('九条')].lines.map((
   yes('席に戻る', act(s, { t: 'human', p: 0 }) && humans(s) === 2);
 }
 // ── オンライン対戦の前提: 同じ記録からは必ず同じ局面になり、数値もこわれない
-for (let seed = 1; seed <= 12; seed++) {
-  const cpus = [[0, 0], [0, 2, 0], [0, 1, 2, 3]][seed % 3], a = deal(cpus, 3, seed), log = [];
+for (let seed = 1; seed <= 13; seed++) {
+  const cpus = [[0, 0], [0, 2, 0], [0, 1, 2, 3]][seed % 3], years = seed === 13 ? 20 : 3, a = deal(cpus, years, seed), log = [];   // 最後の1つは20年
   while (a.step !== 'over') {
     const move = cpuAction(a);
     if (!a.players[a.turn].cpu) { move.x = (seed * 1000003 + log.length * 7919) | 0; log.push(JSON.parse(JSON.stringify(move))); }
     if (!act(a, move)) { yes(`seed ${seed}: 手が有効`, false); break; }
     if (a.players.some((p) => !Number.isInteger(p.cash) || p.cards.length > RULES.handMax)) { yes(`seed ${seed}: 所持金は整数・手札は上限内`, false); break; }
   }
-  const b = deal(cpus, 3, seed); let i = 0;
+  const b = deal(cpus, years, seed); let i = 0;
   while (b.step !== 'over') if (!act(b, b.players[b.turn].cpu ? cpuAction(b) : log[i++])) break;
   eq(`seed ${seed}: 記録の再生で同じ結果`, b, a);
 }
