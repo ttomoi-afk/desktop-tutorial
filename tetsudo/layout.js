@@ -1,5 +1,5 @@
 // layout.js — 盤面の配置に関する共通の計算（立体・平面どちらの表示でも使う）。
-import { BOARD, TRACKS, idOf } from './map.js';
+import { BOARD, LINES, LINK, TRACKS, idOf } from './map.js';
 import { GROUND, OBJECTS } from './land.js';
 
 export const KY = 0.82;                                  // 斜めから見下ろすので、縦を少し縮めて見える
@@ -22,7 +22,7 @@ export const crossings = [], decks = [];
       const [x1, y1] = t.way[i - 1], [x2, y2] = t.way[i], n = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)), axis = y1 === y2 ? 'H' : 'V';
       for (let k = 1; k < n; k++) {
         const x = x1 + (x2 - x1) * k / n, y = y1 + (y2 - y1) * k / n, key = `${x},${y}`, old = seen.get(key);
-        if (wet(x, y)) decks.push([x, y, axis]);
+        if (wet(x, y) && LINES[t.lines[0]][1] !== LINK) decks.push([x, y, axis]);
         if (old) crossings.push([x, y, axis === 'V' ? t : old, axis === 'V' ? old : t]); else seen.set(key, t);
       }
     }

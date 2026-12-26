@@ -6,8 +6,9 @@ import { Mold, colorNames } from './mold.js';
 import { FORM_COLOR } from './icons.js';
 import { ARROW, DECK_Y, FLAG_POLE, PEST_BODY, STATION_ROOF, TRAIN, WHEEL, palette } from './models.js';
 import { CHUNK, CHUNKS, FLOOR, X0, X1, Y0, Y1, buildChunk, buildFarRails, buildWater, courseOf, rideHeight, stationAt, wheels } from './world.js';
+import { lookOf } from './seasons.js';
 import { COLS, GUIDE, KY, ROWS, labels } from './layout.js';
-import { GO, GOAL, INK, MARK, ROOF, WATER, hopAt, nextStage, noEntry, ringAt, stageOf, stageSizes } from './look.js';
+import { GO, GOAL, INK, MARK, ROOF, allyMark, face, hopAt, nextStage, noEntry, ringAt, stageOf, stageSizes } from './look.js';
 
 const FONT = '"M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Yu Gothic UI", sans-serif';
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -17,8 +18,8 @@ const trackOf = new Map(TRACKS.flatMap((t) => [[`${t.a}-${t.b}`, [t, 1]], [`${t.
 const SHADES = [1, 0.95, 1.05, 0.9, 1, 1, 1, 1];
 
 // 色の番号 → 色の表（256 × 8）。季節が変わったら、この表だけを書き換える
-function paint(tex, season, extra) {
-  const pal = { ...palette(season, !!extra), body: '#d7141a', pest: FORM_COLOR.normal, ...extra }, d = tex.image.data;
+function paint(tex, month, extra) {
+  const pal = { ...palette(month, !!extra), body: '#d7141a', pest: FORM_COLOR.normal, ...extra }, d = tex.image.data;
   colorNames().forEach((name, i) => { const v = parseInt((name[0] === '#' ? name : pal[name]).slice(1), 16); for (let r = 0; r < 8; r++) { const o = (r * 256 + i) * 4; for (let k = 0; k < 3; k++) d[o + k] = Math.min(255, ((v >> (16 - k * 8)) & 255) * SHADES[r]); d[o + 3] = 255; } });
   tex.needsUpdate = true; return tex;
 }
@@ -42,7 +43,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
   sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.035; sun.shadow.intensity = 0.42;
   const SUN = new T.Vector3(-0.62, 1.05, 0.34).normalize();
 
-  let season = '', owners = [];
+  let month = 4, tide = null, owners = [], allies = [];             // tide: 水面を月の色に塗る
   const colors = chart(), solid = new T.MeshLambertMaterial({ map: colors });
   const add = (geo, mat, cast = false, parent = scene) => { const m = new T.Mesh(geo, mat); m.castShadow = cast; m.receiveShadow = true; parent.add(m); return m; };
 
@@ -72,9 +73,10 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
 
   // 水面
   {
-    const { pos, tint } = buildWater(), n = tint.length, g = new T.BufferGeometry(), normal = new Float32Array(n * 3), color = new Float32Array(n * 3), a = new T.Color(WATER[0]), b = new T.Color(WATER[1]), k = new T.Color();
-    for (let i = 0; i < n; i++) { normal[i * 3 + 1] = 1; k.copy(a).lerp(b, tint[i] ** 0.7); color.set([k.r, k.g, k.b], i * 3); }
-    g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('normal', new T.BufferAttribute(normal, 3)); g.setAttribute('color', new T.BufferAttribute(color, 3));
+    const { pos, tint } = buildWater(), n = tint.length, g = new T.BufferGeometry(), normal = new Float32Array(n * 3), color = new T.BufferAttribute(new Float32Array(n * 3), 3), k = new T.Color();
+    for (let i = 0; i < n; i++) normal[i * 3 + 1] = 1;
+    tide = ({ waterA, waterB }) => { const a = new T.Color(waterA), b = new T.Color(waterB); for (let i = 0; i < n; i++) { k.copy(a).lerp(b, tint[i] ** 0.7); color.setXYZ(i, k.r, k.g, k.b); } color.needsUpdate = true; };
+    g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('normal', new T.BufferAttribute(normal, 3)); g.setAttribute('color', color);
     add(g, new T.MeshLambertMaterial({ vertexColors: true }));
   }
   {                                                      // 盤の下に落ちる影
@@ -191,6 +193,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
       const small = cam.z > stages()[3] * 0.8, rank = (s) => (s.id === goal ? 0 : pinned.has(s.id) ? 1 : GUIDE.includes(s.id) ? 2 : labels[s.id].big ? 3 : 4);
       for (const s of BOARD.filter((q) => !q.halt && (small || labels[q.id].big || pinned.has(q.id) || q.id === goal)).sort((a, b) => rank(a) - rank(b) || a.id - b.id)) { const l = labels[s.id], q = project(l.x, 0.12, l.y / KY)[2]; put(s.id, l, Math.min(20, Math.max(11, l.size * q))); }
     } else for (const id of [goal, ...GUIDE]) if (id >= 0) { if (id !== goal && !used.pins) { used.pins = true; for (const { x, y, r } of heads) used.push([x - r, y - r * 1.9, x + r, y + r * 0.8]); } const n = [...BOARD[id].name].length; put(id, { ...labels[id], size: 12, w: n * 12 + 10, h: 18, big: true }, 12, true); }
+    for (const w of allies) { const s = BOARD[w.at], [x, y, q] = project(s.x + s.w + 0.5, 0.75, s.y - s.h - 0.4); allyMark(ctx, face(w.who, wake), x, y, Math.min(26, Math.max(11, 0.36 * q)), w.color); }
     for (const id of blocks) { const s = BOARD[id], [x, y, q] = project(s.x, 0.5, s.y); noEntry(ctx, x, y, Math.max(9, 0.4 * q * k)); }
     for (const { t, x, y: y0, r: r0 } of heads.sort((a, b) => lead(a.t) - lead(b.t) || a.y - b.y)) { const r = r0 * (lead(t) ? 1.25 : 1), y = y0 - (lead(t) && !walking ? 3 + Math.abs(Math.sin(clock * 3)) * 5 : 0); ctx.beginPath(); ctx.moveTo(x - r * 0.42, y - r * 0.2); ctx.lineTo(x, y + r * 0.62); ctx.lineTo(x + r * 0.42, y - r * 0.2); ctx.fillStyle = t.color; ctx.fill(); ctx.beginPath(); ctx.arc(x, y - r * 0.75, r, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = r * 0.3; ctx.strokeStyle = t.color; ctx.stroke(); ctx.fillStyle = INK; ctx.font = `800 ${r * 1.15}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t.letter, x, y - r * 0.68); }
     if (goal >= 0) {
@@ -236,16 +239,17 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
 
   const drop = (list) => { for (const o of list) { o.removeFromParent(); o.geometry?.dispose(); } };
   const seat = (t, id, i, n) => { const s = BOARD[id], [dx, dy] = slot(i, n, s); Object.assign(t, { x: s.x + dx, y: DECK_Y + 0.01, z: s.y + dy + (s.h ? 0.55 : 0), scale: (n > 2 ? 0.66 : n > 1 ? 0.76 : 0.92) * (s.w ? 1.2 : 1), yaw: Math.cos(t.yaw) < -0.1 ? Math.PI + 0.42 : -0.42 }); };
-  let lines3 = [];
+  let lines3 = [], dyed = false;
+  function dye(n) { month = n; dyed = true; const look = lookOf(n); paint(colors, n); tide(look); sky.color.set(look.sky); sun.color.set(look.sun); }   // 盤面を、その月の色に塗りかえる
   return {
     setPlayers(players) {
       for (const t of tokens) { t.group.removeFromParent(); t.pest.removeFromParent(); t.colors.dispose(); }
       tokens = players.map((q) => {
-        const tex = paint(chart(), season || 'spring', { body: q.color }), group = new T.Group(), train = add(trainGeo, new T.MeshLambertMaterial({ map: tex }), false, group), shade = new T.Mesh(new T.PlaneGeometry(1.5, 0.75), blobMat); train.receiveShadow = false; shade.rotation.x = -Math.PI / 2; shade.position.y = 0.012; shade.renderOrder = 1; group.add(shade); scene.add(group);
+        const tex = paint(chart(), month, { body: q.color }), group = new T.Group(), train = add(trainGeo, new T.MeshLambertMaterial({ map: tex }), false, group), shade = new T.Mesh(new T.PlaneGeometry(1.5, 0.75), blobMat); train.receiveShadow = false; shade.rotation.x = -Math.PI / 2; shade.position.y = 0.012; shade.renderOrder = 1; group.add(shade); scene.add(group);
         const pest = add(pestGeo, pestMats.normal.m); pest.visible = false; pest.receiveShadow = false; return { x: 0, y: DECK_Y, z: 0, yaw: -0.42, scale: 1, color: q.color, letter: [...q.name][0] || '?', group, pest, colors: tex, curse: '' };
       });
     },
-    setSeason(name) { if (season === name) return; season = name; paint(colors, name); Object.values(pestMats).forEach((p) => paint(p.t, name, { pest: p.c })); tokens.forEach((t) => paint(t.colors, name, { body: t.color })); wake(); },
+    setMonth(n) { if (month !== n || !dyed) dye(n); wake(); },
     // 状態に合わせて駒を置く。here を渡すと、手番の人だけその駅に置く（1マスずつ進めている途中）
     sync(s, here) {
       const byPlace = new Map(); s.players.forEach((q, i) => { const id = i === s.turn && here != null ? here : q.at; byPlace.set(id, [...(byPlace.get(id) || []), i]); });
@@ -254,6 +258,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
     },
     place(i, id) { seat(tokens[i], id, 0, 1); front = i; wake(); },
     setGoal(id) { goal = id; wake(); },
+    setAllies(list) { allies = list; wake(); },
     setBlocks(ids) { if (blocks.join() !== ids.join()) { blocks = ids; wake(); } },
     // 効果を受けた人の駒に、広がる輪を出す
     ping(list, color, ms = 1500) {

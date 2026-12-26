@@ -1,10 +1,11 @@
 // look.js — 見た目の決まり。立体・平面のどちらの盤面でも使う。
 // 色は意味のあるものだけに付ける: 路線の色、席の色、赤＝目的地、黄＝次に押す所、青と赤の印＝お金が増える駅と減る駅。
-// それ以外（地形・建物・駅の台）は、白い模型のように色を抑える。
+// 建物と駅の台は、白い模型のように色を抑える。草木・畑・山・水は、季節の色で塗る（seasons.js）。
+import { ALLY } from './icons.js';
+
 export const INK = '#262b31', GOAL = '#e0222a', GO = '#ffc91f', PLUS = '#1f6fd1', MINUS = '#d8322f';
 export const MARK = '#525c65';                            // カード駅と売り場の印
 export const ROOF = '#7d8791';                           // まだだれも独占していない物件の駅の屋根
-export const WATER = ['#d3e4ee', '#bcd4e3'];             // 岸の近く, 沖
 
 // 絵や立体の色を、明るさの差だけ残して淡くする
 const done = new Map();
@@ -21,6 +22,19 @@ const soft = new Map();
 export function lineColor(hex) {
   if (!soft.has(hex)) { const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), g = v[0] * 0.3 + v[1] * 0.59 + v[2] * 0.11; soft.set(hex, '#' + v.map((x) => Math.round(Math.min(255, (g + (x - g) * 0.82) * 0.88 + 30)).toString(16).padStart(2, '0')).join('')); }
   return soft.get(hex);
+}
+
+// 仲間になるモンスターの顔。すみかの駅の右上に出し、味方になるとその人の色で囲む
+const faces = new Map();
+export function face(who, ready) {
+  if (!faces.has(who)) {                                 // 描くたびに SVG を読み直さないよう、1度だけ画像にしておく
+    const c = document.createElement('canvas'), img = new Image(); c.width = c.height = 120; faces.set(who, c); img.onload = () => { c.getContext('2d').drawImage(img, 0, 0, 120, 120); ready(); }; img.src = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 100 100">${ALLY[who]}</svg>`)}`;
+  }
+  return faces.get(who);
+}
+export function allyMark(c, img, x, y, r, color) {
+  c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = '#fff'; c.fill(); c.lineWidth = r * (color ? 0.26 : 0.12); c.strokeStyle = color || INK; c.stroke();
+  c.drawImage(img, x - r * 0.86, y - r * 0.86, r * 1.72, r * 1.72);
 }
 
 // ── 拡大の段階

@@ -5,12 +5,12 @@
 // 金額の単位は万円。
 
 import { CARDS } from './cards.js';
-import { BOARD, CITY_IDS, DEEDS, deedsAt, distancesFrom, idOf } from './map.js';
+import { BOARD, CITY_IDS, DEEDS, deedsAt, distancesFrom, idOf, regionOf } from './map.js';
 
 export { CARDS };
 
 // ルールや盤面を変えて、途中の部屋と計算が合わなくなるときは必ず上げる
-export const VERSION = 5;
+export const VERSION = 6;
 
 export const RULES = {
   startCash: 10000,
@@ -25,6 +25,8 @@ export const RULES = {
   stormReach: 8,                                      // つむじ風が届くマス数
   stock: 5,                                           // カード売り場に並ぶ枚数
   bill: 1000,                                         // 請求書1枚が毎月取る金額
+  wild: 4, wildCost: [8000, 40000], wildFar: 32,      // 仲間になるモンスターの数。すみかは、物件を全部買う値段がこの幅で、出発駅からこのマス数までの駅
+  find: [500, 1500],                                  // タコボンが毎月拾ってくる金額
 };
 
 const DECK = Object.keys(CARDS).flatMap((c) => Array(CARDS[c].weight).fill(c));
@@ -36,6 +38,18 @@ export const FORMS = {
   chibi:  { name: 'ちび貧乏神', weight: 3 },
   big:    { name: '大貧乏神', weight: 5 },
   storm:  { name: 'つむじ風の貧乏神', weight: 3 },
+};
+
+// 仲間になるモンスター。毎ゲーム4体が別々の地域の物件駅にすみつき、その駅を独占している人の味方になる
+export const ALLIES = {
+  tako:    { name: 'タコボン', text: '毎月、お金を拾ってくる' },
+  tora:    { name: 'トラバン', text: '貧乏神の悪さを、2回に1回追い払う' },
+  kame:    { name: 'コバンガメ', text: '決算の収益が1.5倍になる' },
+  kitsune: { name: 'フダギツネ', text: '毎月、3回に1回カードを拾ってくる' },
+  ryu:     { name: 'ヨドリュウ', text: 'プラスのマスのお金が2倍、マイナスのマスで失うお金が半分になる' },
+  oni:     { name: 'ドンガラ', text: 'サイコロの数が、3回に1回、1個ふえる' },
+  iwa:     { name: 'イシガキン', text: 'ほかの人が自分に使ったカードを、2回に1回防ぐ' },
+  buta:    { name: 'ホクホクブタ', text: '目的地に着いたときの到着金が1.5倍になる' },
 };
 
 export const seasonOf = (month) => (month >= 6 && month <= 8 ? 'summer' : month === 12 || month <= 2 ? 'winter' : 'other');
@@ -55,7 +69,8 @@ const pick = (s, list) => list[Math.floor(rand(s) * list.length)];
 export const deedsOf = (s, p) => DEEDS.filter((d) => s.owner[d.id] === p);
 export const isMonopoly = (s, at) => { const o = s.owner[deedsAt[at][0]]; return o >= 0 && deedsAt[at].every((id) => s.owner[id] === o); };
 export const assetsOf = (s, p) => s.players[p].cash + deedsOf(s, p).reduce((a, d) => a + d.price, 0);
-export const incomeOf = (s, p) => deedsOf(s, p).reduce((a, d) => a + Math.round(d.price * d.rate / 100) * (isMonopoly(s, d.at) ? 2 : 1), 0);
+export const hasAlly = (s, p, who) => s.wild.some((w) => w.by === p && w.who === who);
+export const incomeOf = (s, p) => deedsOf(s, p).reduce((a, d) => a + Math.round(d.price * d.rate / 100) * (isMonopoly(s, d.at) ? 2 : 1), 0) * (hasAlly(s, p, 'kame') ? 1.5 : 1);
 export const ranking = (s) => s.players.map((_, i) => i).sort((a, b) => assetsOf(s, b) - assetsOf(s, a) || a - b);
 export const goalDistance = (s, p) => distancesFrom(s.goal)[s.players[p].at];
 export const humans = (s) => s.players.filter((p) => !p.cpu).length;
@@ -87,40 +102,48 @@ export function choices(s, p, path) {
 }
 // 通行止めになっているマス → 止めた人の席
 export const blockedAt = (s, id) => s.blocks.find((b) => b.at === id)?.by ?? -1;
-// 貧乏神が付いている人が、いまほかの人のいる駅 → その人の席
-function rivalsAt(s, p) {
+// 動く人のほかの、いるマス → 席の一覧（次に番が来る順）
+function peers(s, p) {
   const here = new Map();
-  if (s.pest?.on === p) for (let k = 1; k < s.players.length; k++) { const i = (p + k) % s.players.length, q = s.players[i]; if (!here.has(q.at)) here.set(q.at, i); }
+  for (let k = 1; k < s.players.length; k++) { const i = (p + k) % s.players.length, at = s.players[i].at; here.set(at, [...(here.get(at) || []), i]); }
   return here;
 }
-const metOn = (here, path) => { const at = path.slice(1).find((x) => here.has(x)); return at == null ? -1 : here.get(at); };
+// p がだれかのいるマスを通ったあと、貧乏神がだれに付いているか。
+// p に付いていればその人へ移り、その人に付いていれば p が連れていく
+const carried = (on, p, seats) => (!seats || on < 0 ? on : on === p ? seats[0] : seats.includes(on) ? p : on);
+// 道を順に歩いたときの、貧乏神の受け渡し [[だれから, だれへ]…]
+export function escorts(s, p, path) {
+  const here = peers(s, p), out = [];
+  let on = s.pest?.on ?? -1;
+  for (const at of path.slice(1)) { const to = carried(on, p, here.get(at)); if (to !== on) out.push([on, to]); on = to; }
+  return out;
+}
 
 // n マスちょうど進んで止まれるマスと、そこまでの道。足りない道（行き止まり）は入らない。
 // path はすでに歩いた道（省略時は今いるマスから）。
-// 貧乏神が付いている人は、だれかとすれ違える道を優先する。
+// 同じマスへ行く道がいくつもあれば、貧乏神が自分に付かない道を選ぶ（on: 着いたときに貧乏神が付いている人）
 export function destinations(s, p, n, path = [s.players[p].at]) {
-  const blocked = blockedFor(s, p), here = rivalsAt(s, p);
-  let states = [{ at: path[path.length - 1], from: path[path.length - 2] ?? -1, met: metOn(here, path), prev: null }];
+  const blocked = blockedFor(s, p), here = peers(s, p);
+  let states = [{ at: path[path.length - 1], from: path[path.length - 2] ?? -1, on: escorts(s, p, path).at(-1)?.[1] ?? s.pest?.on ?? -1, prev: null }];
   for (let i = 0; i < n; i++) {
     const next = new Map();
     for (const st of states) {
       for (const to of ways(blocked, st.at, st.from)) {
-        const met = st.met >= 0 ? st.met : here.get(to) ?? -1;
-        const key = (to * 1000 + st.at) * 8 + met + 1;
-        if (!next.has(key)) next.set(key, { at: to, from: st.at, met, prev: st });
+        const on = carried(st.on, p, here.get(to)), key = (to * 1000 + st.at) * 8 + on + 1;
+        if (!next.has(key)) next.set(key, { at: to, from: st.at, on, prev: st });
       }
     }
     states = [...next.values()];
   }
   const ends = new Map();
-  for (const st of states) if (!ends.has(st.at) || (ends.get(st.at).met < 0 && st.met >= 0)) ends.set(st.at, st);
+  for (const st of states) if (!ends.has(st.at) || (ends.get(st.at).on === p && st.on !== p)) ends.set(st.at, st);
   return ends;
 }
-// 自分で歩いた道が正しいか。正しければ、すれ違った相手（いなければ -1）、だめなら null
+// 自分で歩いた道が正しいか
 function walked(s, p, path) {
-  if (!Array.isArray(path) || path[0] !== s.players[p].at || path.length !== s.steps + 1) return null;
-  for (let i = 1; i < path.length; i++) if (!nextSteps(s, p, path.slice(0, i)).includes(path[i])) return null;
-  return metOn(rivalsAt(s, p), path);
+  if (!Array.isArray(path) || path[0] !== s.players[p].at || path.length !== s.steps + 1) return false;
+  for (let i = 1; i < path.length; i++) if (!nextSteps(s, p, path.slice(0, i)).includes(path[i])) return false;
+  return true;
 }
 export function pathTo(st) { const path = []; for (let x = st; x; x = x.prev) path.unshift(x.at); return path; }
 
@@ -129,11 +152,30 @@ export function newGame({ seed, years, players }) {
   const s = {
     v: VERSION, rng: seed | 0, years, year: 1, month: 4, turn: 0, count: 0,
     step: 'act', used: false, steps: 0, stock: [],
-    players: players.map((p) => ({ name: p.name, color: p.color, cpu: p.cpu || 0, at: RULES.startAt, cash: RULES.startCash, cards: [], pace: null, sale: 0, rest: 0, sealed: 0, safe: 0 })),
-    owner: Array(DEEDS.length).fill(-1), goal: -1, pest: null, aim: -1, blocks: [], history: [],
+    players: players.map((p) => ({ name: p.name, color: p.color, cpu: p.cpu || 0, at: RULES.startAt, cash: RULES.startCash, cards: [], pace: null, sale: 0, rest: 0, sealed: 0, safe: 0, goals: 0, haunted: 0, used: 0 })),   // goals から後ろは、エンディングの表彰に使う回数
+    owner: Array(DEEDS.length).fill(-1), goal: -1, pest: null, aim: -1, blocks: [], history: [], wild: [],   // history: 決算ごとの総資産
   };
   newGoal(s, []);
+  settleWild(s);
   return s;
+}
+
+// モンスターのすみかを決める。地域が重ならないように、独占しやすい値段の駅から選ぶ
+function settleWild(s) {
+  const [low, high] = RULES.wildCost, near = distancesFrom(RULES.startAt), cost = (id) => deedsAt[id].reduce((a, d) => a + DEEDS[d].price, 0);
+  const homes = CITY_IDS.filter((id) => deedsAt[id].length >= 3 && cost(id) >= low && cost(id) <= high && near[id] <= RULES.wildFar);
+  const areas = take(s, [...new Set(homes.map((id) => regionOf[id]))], RULES.wild), who = take(s, Object.keys(ALLIES), RULES.wild);
+  s.wild = areas.map((area, i) => ({ at: pick(s, homes.filter((id) => regionOf[id] === area)), who: who[i], by: -1 }));   // by: 味方にしている人の席
+}
+// 独占の移り変わりに合わせて、モンスターが仲間になる・すみかへ帰る
+function tame(s, ev) {
+  for (const w of s.wild) {
+    const by = isMonopoly(s, w.at) ? s.owner[deedsAt[w.at][0]] : -1;
+    if (by === w.by) continue;
+    if (w.by >= 0) ev.push({ k: 'stray', p: w.by, who: w.who, at: w.at });
+    if (by >= 0) ev.push({ k: 'join', p: by, who: w.who, at: w.at });
+    w.by = by;
+  }
 }
 
 function newGoal(s, ev) {
@@ -159,9 +201,9 @@ function fly(s, ev, p, at) { s.players[p].at = at; ev.push({ k: 'fly', p, at });
 function land(s, ev) {
   const p = s.turn, me = s.players[p], cell = BOARD[me.at], scale = RULES.yearScale(s.year);
   if (me.at === s.goal) {
-    const base = RULES.grant(s.year), twice = spend(me, 'twice'), amount = base * (twice ? 2 : 1);
-    me.cash += amount;
-    ev.push({ k: 'arrive', p, at: me.at, amount, twice });
+    const base = RULES.grant(s.year), twice = spend(me, 'twice'), ally = hasAlly(s, p, 'buta'), amount = base * (twice ? 2 : 1) * (ally ? 1.5 : 1);
+    me.cash += amount; me.goals++;
+    ev.push({ k: 'arrive', p, at: me.at, amount, twice, ally: ally ? 'buta' : '' });
     s.players.forEach((q, i) => { if (i !== p && spend(q, 'share')) { q.cash += base; ev.push({ k: 'share', p: i, amount: base }); } });
     if (s.players.length > 1) {
       const dist = distancesFrom(s.goal);
@@ -174,9 +216,9 @@ function land(s, ev) {
   }
   const lucky = cell.kind === 'minus' && me.safe > 0;
   if (!lucky && (cell.kind === 'plus' || cell.kind === 'minus')) {
-    const amount = Math.round(int(s, ...RULES[cell.kind]) * SEASON[seasonOf(s.month)][cell.kind] * scale / 100) * 100;
+    const ally = hasAlly(s, p, 'ryu'), amount = Math.round(int(s, ...RULES[cell.kind]) * SEASON[seasonOf(s.month)][cell.kind] * (ally ? { plus: 2, minus: 0.5 }[cell.kind] : 1) * scale / 100) * 100;
     me.cash += cell.kind === 'plus' ? amount : -amount;
-    ev.push({ k: cell.kind, p, amount });
+    ev.push({ k: cell.kind, p, amount, ally: ally ? 'ryu' : '' });
   }
   if (cell.kind === 'card' || lucky) {
     const card = pick(s, DECK);
@@ -209,7 +251,9 @@ function mischief(s, ev) {
   }[form].filter((x) => x[2]);
   let r = rand(s) * menu.reduce((a, x) => a + x[1], 0), what = menu[0][0];
   for (const [name, w] of menu) { what = name; if ((r -= w) < 0) break; }
-  if ((form === 'big' || form === 'storm') && spend(me, 'guard')) say('guard');
+  me.haunted++;
+  if (hasAlly(s, p, 'tora') && rand(s) < 0.5) say('chased', { who: 'tora' });
+  else if ((form === 'big' || form === 'storm') && spend(me, 'guard')) say('guard');
   else if (what === 'cash') say(what, { amount: lose(int(s, 1000, 5000)) });
   else if (what === 'pocket') say(what, { amount: lose(int(s, 100, 500)) });
   else if (what === 'sell') { const id = pick(s, mine), amount = Math.round(DEEDS[id].price / 2); s.owner[id] = -1; me.cash += amount; say(what, { ids: [id], amount }); }
@@ -239,7 +283,9 @@ function transform(s, ev, form) { s.pest.form = form; s.pest.left = int(s, ...RU
 
 function endTurn(s, ev) {
   const p = s.turn, me = s.players[p];
-  if (s.pest?.on === p) mischief(s, ev);
+  if (hasAlly(s, p, 'tako')) { const amount = Math.round(int(s, ...RULES.find) * RULES.yearScale(s.year) / 100) * 100; me.cash += amount; ev.push({ k: 'ally', p, who: 'tako', amount }); }
+  if (hasAlly(s, p, 'kitsune') && rand(s) < 1 / 3) { const card = pick(s, DECK); if (giveCard(s, p, card)) ev.push({ k: 'ally', p, who: 'kitsune', card }); }
+  if (s.pest?.on === p) { mischief(s, ev); tame(s, ev); }
   const bills = me.cards.filter((c) => c === 'bill').length;
   if (bills) { const amount = Math.round(bills * RULES.bill * RULES.yearScale(s.year)); me.cash -= amount; ev.push({ k: 'bill', p, count: bills, amount }); }
   if (me.cash < 0) {
@@ -248,7 +294,7 @@ function endTurn(s, ev) {
       if (me.cash >= 0) break;
       s.owner[d.id] = -1; me.cash += Math.round(d.price * RULES.sellRate); ids.push(d.id);
     }
-    ev.push({ k: 'debt', p, ids, left: Math.min(0, me.cash) });
+    ev.push({ k: 'debt', p, ids, left: Math.min(0, me.cash) }); tame(s, ev);
   }
   if (me.sealed) me.sealed--;
   if (me.safe) me.safe--;
@@ -273,7 +319,7 @@ function settle(s, ev) {
   s.players.forEach((q, p) => { q.cash += income[p]; q.cards = q.cards.filter((c) => c !== 'bill'); });   // 請求書は決算で片付く
   const assets = s.players.map((_, p) => assetsOf(s, p)), order = ranking(s), last = s.year === s.years;
   s.history.push(assets);
-  ev.push({ k: 'settle', year: s.year, income, assets, order });
+  ev.push({ k: 'settle', year: s.year, income, assets, order, count: s.players.map((_, p) => deedsOf(s, p).length) });
   if (last) { s.step = 'over'; ev.push({ k: 'over', order }); return; }
   const saved = [];
   s.players.forEach((q, p) => { if (q.cash < 0) { q.cash = 0; saved.push(p); } });
@@ -286,15 +332,15 @@ function settle(s, ev) {
 // のろのろ・とことこなどの遅れを1回分使い、上限を返す（0 は「1マスだけ」、99 は遅れなし）
 function pace(me) { const q = me.pace; if (!q) return 99; if (!--q.left) me.pace = null; return q.max; }
 function roll(s, ev, count) {
-  const cap = pace(s.players[s.turn]), max = Math.min(6, cap || 6);
-  const dice = Array.from({ length: count }, () => int(s, 1, max));
-  start(s, ev, dice, cap ? dice.reduce((a, b) => a + b, 0) : 1, !cap);
+  const cap = pace(s.players[s.turn]), max = Math.min(6, cap || 6), ally = !!cap && hasAlly(s, s.turn, 'oni') && rand(s) < 1 / 3;
+  const dice = Array.from({ length: count + ally }, () => int(s, 1, max));
+  start(s, ev, dice, cap ? dice.reduce((a, b) => a + b, 0) : 1, !cap, ally ? 'oni' : '');
 }
 // 進む番にする。only: 目に関係なく1マスだけ  cut: 通行止めのせいで、出た目より少ないマス数しか進めない
-function start(s, ev, dice, n, only = false) {
+function start(s, ev, dice, n, only = false, ally = '') {
   // 出た目の分だけ進める道は必ずある。足りないのは、通行止めで閉じ込められたときだけ
   s.steps = reach(blockedFor(s, s.turn), s.players[s.turn].at, -1, n); s.step = 'move';
-  ev.push({ k: 'roll', p: s.turn, dice, only, cut: s.steps < n ? s.steps : null });
+  ev.push({ k: 'roll', p: s.turn, dice, only, cut: s.steps < n ? s.steps : null, ally });
 }
 
 // ── カード
@@ -338,7 +384,12 @@ function playCard(s, ev, c, to) {
   const open = card.needs === 'city' ? to : null;
   return () => {
     // 身代わり地蔵: 自分に使われた attack のカードを1回だけ防ぐ
-    const hits = (q) => { if (!spend(s.players[q], 'shield')) return true; ev.push({ k: 'shield', p: q, by: p }); return false; };
+    const hits = (q) => {
+      if (spend(s.players[q], 'shield')) ev.push({ k: 'shield', p: q, by: p });
+      else if (hasAlly(s, q, 'iwa') && rand(s) < 0.5) ev.push({ k: 'shield', p: q, by: p, who: 'iwa' });
+      else return true;
+      return false;
+    };
     const q = s.players[to], dist = distancesFrom(s.goal);
     // 状態だけが変わるカードの結果。who: 効果を受けた人の席
     const set = (...who) => { if (who.length) ev.push({ k: 'set', card: c, p, who, at: me.at }); };
@@ -351,7 +402,7 @@ function playCard(s, ev, c, to) {
       case 'tour': fly(s, ev, p, open); return land(s, ev);
       case 'near': fly(s, ev, p, pick(s, BOARD.filter((b) => dist[b.id] >= 3 && dist[b.id] <= 8).map((b) => b.id))); return land(s, ev);
       case 'shopgo': { const from = distancesFrom(me.at); fly(s, ev, p, BOARD.filter((b) => b.kind === 'shop' && b.id !== me.at).sort((a, b) => from[a.id] - from[b.id] || a.id - b.id)[0].id); return land(s, ev); }
-      case 'chase': fly(s, ev, p, q.at); if (s.pest?.on === p) passPest(s, ev, p, to); return land(s, ev);
+      case 'chase': fly(s, ev, p, q.at); if (s.pest?.on === p) passPest(s, ev, p, to); else if (s.pest?.on === to) passPest(s, ev, to, p); return land(s, ev);
       case 'again': return land(s, ev);
       case 'trade': if (hits(to)) { const at = me.at; fly(s, ev, p, q.at); fly(s, ev, to, at); } return;
       case 'slow': if (hits(to)) { q.pace = { max: 3, left: 1 }; set(to); } return;
@@ -366,7 +417,7 @@ function playCard(s, ev, c, to) {
       case 'seal': if (hits(to)) { q.sealed = 2; set(to); } return;
       case 'half': me.sale = 50; return set(p);
       case 'gold': me.sale = 90; return set(p);
-      case 'grab': { const from = s.owner[to], cost = grabCost(to); if (hits(from)) { me.cash -= cost; s.players[from].cash += cost; s.owner[to] = p; ev.push({ k: 'grab', p, from, ids: [to], cost, monopoly: isMonopoly(s, me.at) }); } return; }
+      case 'grab': { const from = s.owner[to], cost = grabCost(to); if (hits(from)) { me.cash -= cost; s.players[from].cash += cost; s.owner[to] = p; ev.push({ k: 'grab', p, from, ids: [to], cost, monopoly: isMonopoly(s, me.at) }); tame(s, ev); } return; }
       case 'split': { const amount = Math.floor(s.players.reduce((a, x) => a + x.cash, 0) / n); s.players.forEach((x) => { x.cash = amount; }); ev.push({ k: 'split', p, amount }); return; }
       case 'purse': if (hits(to)) { [me.cash, q.cash] = [q.cash, me.cash]; ev.push({ k: 'purse', p, q: to }); } return;
       case 'gamble': { const won = rand(s) < 0.25, amount = won ? Math.round(20000 * RULES.yearScale(s.year)) : 0; me.cash += amount; ev.push({ k: 'gamble', p, amount }); return; }
@@ -406,7 +457,7 @@ export function act(s, a) {
       const use = playCard(s, ev, a.c, a.to);
       if (!use) return null;
       mix();
-      spend(me, a.c); s.used = true;
+      spend(me, a.c); s.used = true; me.used++;
       ev.push({ k: 'use', p, card: a.c, to: a.to ?? null, aim: aimOf(s, p, a.c, a.to) });
       use();
       return ev;
@@ -426,12 +477,13 @@ export function act(s, a) {
     case 'move:move': {
       // 人は歩いた道（path）を、コンピューターは行き先（to）だけを送る
       const end = a.path ? null : destinations(s, p, s.steps).get(a.to);
-      const path = a.path || (end && pathTo(end)), met = a.path ? walked(s, p, a.path) : end?.met;
-      if (!path || met == null) return null;
+      const path = a.path || (end && pathTo(end));
+      if (!path || (a.path && !walked(s, p, path))) return null;
+      const passed = escorts(s, p, path);
       mix();
       me.at = path[path.length - 1];
       ev.push({ k: 'move', p, path: [...path] });
-      if (met >= 0) passPest(s, ev, p, met);
+      for (const [from, to] of passed) passPest(s, ev, from, to);
       land(s, ev);
       return ev;
     }
@@ -443,7 +495,7 @@ export function act(s, a) {
       mix();
       me.cash -= cost; me.sale = 0;
       ids.forEach((id) => { s.owner[id] = p; });
-      ev.push({ k: 'buy', p, ids, cost, monopoly: isMonopoly(s, me.at) });
+      ev.push({ k: 'buy', p, ids, cost, monopoly: isMonopoly(s, me.at) }); tame(s, ev);
       endTurn(s, ev);
       return ev;
     }
@@ -483,9 +535,11 @@ export function cpuAction(s) {
     const ends = destinations(s, p, s.steps);
     if (!sharp()) return { t: 'move', p, to: [...ends.keys()][Math.floor(rand(dice) * ends.size)] };
     const dist = distancesFrom(s.goal), mood = { city: -0.8, card: -0.8, plus: -0.6, shop: -0.4, minus: 1 };
+    const den = (at) => { const w = s.wild.find((x) => x.at === at), rest = w && deedsAt[at].filter((id) => s.owner[id] !== p); return !!w && rest.length > 0 && rest.every((id) => s.owner[id] < 0) && costOf(s, p, rest) <= me.cash; };   // いま独占できるモンスターのすみか
     let best = -1, score = Infinity;
     for (const [at, end] of ends) {
-      const v = at === s.goal ? -100 : dist[at] + mood[BOARD[at].kind] - (end.met >= 0 ? { normal: 8, chibi: 1, big: 20, storm: 14 }[s.pest.form] : 0);
+      const curse = (end.on === p) - (s.pest?.on === p);    // 1: 貧乏神を連れてきてしまう  -1: 押し付けられる
+      const v = at === s.goal ? -100 : dist[at] + mood[BOARD[at].kind] + (curse && curse * { normal: 8, chibi: 1, big: 20, storm: 14 }[s.pest.form]) - (den(at) ? 12 : 0);
       if (v < score) { score = v; best = at; }
     }
     return { t: 'move', p, to: best };
@@ -493,7 +547,7 @@ export function cpuAction(s) {
   if (s.step === 'city') {
     const free = deedsAt[me.at].filter((id) => s.owner[id] < 0).sort((a, b) => (level === 1 ? DEEDS[b].price - DEEDS[a].price : DEEDS[b].rate - DEEDS[a].rate) || a - b);
     const ids = [];
-    for (const id of free) if (costOf(s, p, [...ids, id]) <= me.cash * 0.9) ids.push(id);
+    for (const id of free) if (costOf(s, p, [...ids, id]) <= me.cash * (s.wild.some((w) => w.at === me.at) ? 1 : 0.9)) ids.push(id);   // すみかの駅では、手元のお金を全部使ってでも集める
     return ids.length ? { t: 'buy', p, ids } : { t: 'end', p };
   }
   if (s.step === 'shop') {
