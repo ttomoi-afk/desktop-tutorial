@@ -30,3 +30,11 @@ export function stageSizes(fit, narrow) { const base = Math.max(narrow ? 36 : 46
 export const stageOf = (z, sizes) => sizes.reduce((best, v, i) => (Math.abs(Math.log(z / v)) < Math.abs(Math.log(z / sizes[best])) ? i : best), 0);
 // いまの段階から、dir の向き（1: 拡大, -1: 縮小）に1段進んだ段階
 export const nextStage = (z, sizes, dir) => Math.min(sizes.length - 1, Math.max(0, stageOf(z, sizes) + dir));
+
+// ── 効果の印（立体と平面の盤面で同じ動き）
+// 駒から広がる輪: t（0〜1）での、半径と濃さ。still は動きを減らす設定のとき
+export const ringAt = (t, still) => { const k = still ? 0.45 : (t * 3) % 1; return { r: 0.55 + 1.5 * k * (2 - k), a: still ? 0.9 : 1 - k * k }; };
+// 喜んで3回はねる高さ
+export const hopAt = (t, still) => (still || t >= 1 ? 0 : Math.abs(Math.sin(t * Math.PI * 3)) * 0.75 * (1 - t * 0.5));
+// 通行止めの標識
+export function noEntry(c, x, y, r) { c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = GOAL; c.fill(); c.lineWidth = r * 0.22; c.strokeStyle = '#fff'; c.stroke(); c.fillStyle = '#fff'; c.fillRect(x - r * 0.58, y - r * 0.18, r * 1.16, r * 0.36); }

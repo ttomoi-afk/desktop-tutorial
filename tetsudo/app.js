@@ -1,9 +1,9 @@
 // app.js — 画面と進行。ルールは engine.js、通信は room.js、盤面は board.js（立体）か board-flat.js（平面）。
 import { BOARD, DEEDS, LINES, TRACKS, deedsAt, distancesFrom, headingOf, stationAhead } from './map.js';
-import { CARDS, FORMS, RULES, VERSION, act, assetsOf, costOf, cpuAction, deedsOf, destinations, goalDistance, grabCost, grabbable, humans, incomeOf, isMonopoly, newGame, nextSteps, offers, pathTo, ranking, seasonOf, targetable, whyNot } from './engine.js';
+import { CARDS, FORMS, RULES, VERSION, act, assetsOf, blockedAt, choices, costOf, cpuAction, deedsOf, destinations, goalDistance, grabCost, grabbable, humans, incomeOf, isMonopoly, newGame, offers, pathTo, ranking, seasonOf, targetable, whyNot } from './engine.js';
 import { KINDS } from './cards.js';
 import { FLAG, FORM_COLOR, PEST, glyph } from './icons.js';
-import { STAGES } from './look.js';
+import { GO, GOAL, INK, STAGES } from './look.js';
 import { cleanCode, makeCode, openRoom } from './room.js';
 import { listen, on, prepare, setSound, sound } from './sound.js';
 
@@ -250,11 +250,13 @@ async function pump(quiet = false) {
     while (game === g && g.s.step !== 'over') {
       const cpu = g.s.players[g.s.turn].cpu;
       if (!cpu && g.applied >= g.log.length) break;
-      const behind = quiet || document.hidden || g.log.length - g.applied > 2;
+      const rest = g.log.length - g.applied, hidden = quiet || document.hidden;
       const a = cpu ? cpuAction(g.s) : g.log[g.applied++];
       const ev = act(g.s, a);
       if (!ev) { if (cpu) throw new Error('コンピューターの手が無効です'); continue; }
-      if (behind) for (const e of ev) note(e); else await play(g, ev);
+      // 少し遅れているだけなら、カードとゴールは省かずに見せる
+      if (!hidden && (rest <= 2 || (rest < 12 && ev.some((e) => e.k === 'use' || e.k === 'arrive')))) await play(g, ev);
+      else { for (const e of ev) note(e); if (!hidden) render(); }
     }
   } finally { if (game === g) busy = false; }
   if (game !== g) return;
@@ -283,8 +285,13 @@ const STATUS = (q) => [q.rest && `あと${q.rest}回休み`, q.pace && ({ 0: `�
 function words(e) {
   const n = e.p != null ? nameOf(e.p) : '', boss = e.form ? FORMS[e.form].name : '';
   switch (e.k) {
-    case 'roll': return [`${n}は${e.dice.length > 1 ? `${e.dice.join('＋')}＝` : ''}${e.dice.reduce((a, b) => a + b)}の目${e.only ? '。でも進めるのは1マスだけ' : ''}`, ''];
+    case 'roll': return [`${n}は${e.dice.length > 1 ? `${e.dice.join('＋')}＝` : ''}${e.dice.reduce((a, b) => a + b)}の目${{ [-1]: '', 0: '。でも通行止めで動けない' }[limit(e)] ?? `。でも進めるのは${limit(e)}マスだけ`}`, ''];
     case 'use': return [`${n}は「${CARDS[e.card].name}」を使った${CARDS[e.card].needs === 'player' ? `（相手: ${nameOf(e.to)}）` : ''}`, ''];
+    case 'set': { const who = e.who.map(nameOf).join('、'); return {
+      slow: [`${who}は、次のサイコロが1〜3だけになった`, 'bad'], crawl: [`${who}は、2回続けて1マスしか進めなくなった`, 'bad'], sleep: [`${who}は、1回休みになった`, 'bad'], seal: [`${who}は、次の2回の番でカードを使えなくなった`, 'bad'],
+      bill: [`${who}は、ツケの請求書を持たされた`, 'bad'], swap: [`${e.who.map(nameOf).join('と')}の手札が、全部入れ替わった`, 'bad'], block: [`${BOARD[e.at].name}が通行止めになった。${n}の次の番まで、ほかの人は通れない`, ''],
+      half: [`${n}は、次に買う物件1件が半額になる`, 'good'], gold: [`${n}は、次に買う物件1件が9割引になる`, 'good'], safe: [`${n}は、3回の番のあいだマイナスを避けられる`, 'good'],
+    }[e.card]; }
     case 'fly': return [`${n}は${BOARD[e.at].name}へ飛んだ`, ''];
     case 'worn': return [`${n}の「${CARDS[e.card].name}」は使い切って、なくなった`, ''];
     case 'shield': return [`${n}は身代わり地蔵に守られた`, 'good'];
@@ -330,9 +337,10 @@ function words(e) {
     default: return null;
   }
 }
-// 出た目と、進めるマス数。「とことこ運転」を受けている間は、目に関係なく1マスだけ
+// 出た目と、進めるマス数。「とことこ運転」を受けている間は1マスだけ、通行止めで閉じ込められたときは進める所まで（ふつうは -1）
 let rolled = null;
-const rollLabel = (e) => (e.only ? [h('b', { className: 'num' }, sumOf(e.dice)), 'の目 でも進めるのは', h('b', { className: 'num' }, 1), 'マスだけ'] : [e.dice.length > 1 && `${e.dice.join('＋')}＝`, h('b', { className: 'num' }, sumOf(e.dice)), 'マス進める']);
+const limit = (e) => e.cut ?? (e.only ? 1 : -1);
+const rollLabel = (e) => (!limit(e) ? [h('b', { className: 'num' }, sumOf(e.dice)), 'の目 でも通行止めで動けない'] : limit(e) > 0 ? [h('b', { className: 'num' }, sumOf(e.dice)), 'の目 でも進めるのは', h('b', { className: 'num' }, limit(e)), 'マスだけ'] : [e.dice.length > 1 && `${e.dice.join('＋')}＝`, h('b', { className: 'num' }, sumOf(e.dice)), 'マス進める']);
 function note(e) { if (e.k === 'roll') rolled = e; const w = words(e); if (w) { game.feed.unshift(w[0]); game.feed.length = Math.min(80, game.feed.length); } return w; }
 
 const wait = (ms) => new Promise((r) => { if (document.hidden) r(); else setTimeout(r, ms * speed); });
@@ -358,19 +366,94 @@ async function showDice(dice, ...label) {
   });
   await wait((sec * 1000 + (speed < 1 ? 600 : 800)) / speed); box.className = '';       // 演出が「速い」でも、止まった目を読める長さだけ見せる
 }
+
+// ── カードの効果とゴールの演出。どの端末も同じ出来事を再生するので、全員の画面に出る
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const brisk = () => (speed < 1 ? 0.6 : 1), hold = (ms) => wait(ms * brisk() / speed);   // 読ませる表示は、演出が「速い」でも6割の長さを残す
+const isMe = (i) => mySeats().join() === String(i), chip = (i) => h('span', { className: 'chip', style: { '--c': game.s.players[i].color } }, isMe(i) ? 'あなた' : nameOf(i));
+const plus = (v) => `＋${yen(v)}`;
+const SET = { slow: '1〜3だけ', crawl: '1マスだけ', sleep: '1回休み', seal: 'カード不可', bill: '請求書＋1', swap: '手札交換', block: '通行止め', half: '半額', gold: '9割引', safe: 'マイナスよけ' };
+// 出来事で変わった人: [席, 名前の欄に出す短い札, 良し悪し]。by はカードを使った人
+function impact(e, by) {
+  switch (e.k) {
+    case 'set': return e.who.map((i) => [i, SET[e.card], words(e)[1]]);
+    case 'fly': return by != null && e.p !== by ? [[e.p, '飛ばされた', 'bad']] : [];
+    case 'shield': return [[e.p, '防いだ！', 'good']];
+    case 'take': return [[e.from, 'カード−1', 'bad'], [e.p, 'カード＋1', 'good']];
+    case 'lost': return [[e.p, `カード−${e.cards.length}`, 'bad']];
+    case 'grab': return [[e.from, '物件−1', 'bad'], [e.p, '物件＋1', 'good']];
+    case 'split': return game.s.players.map((_, i) => [i, `${yen(e.amount)}に`, '']);
+    case 'purse': return [[e.q, '財布交換', 'bad'], [e.p, '財布交換', 'good']];
+    case 'gamble': return [[e.p, e.amount ? plus(e.amount) : 'はずれ', e.amount ? 'good' : '']];
+    case 'dup': return [[e.p, 'カード＋1', 'good']];
+    case 'pack': return [[e.p, `カード＋${e.cards.length}`, 'good']];
+    case 'arrive': case 'share': return [[e.p, plus(e.amount), 'good']];
+    case 'pestOn': case 'pestMove': case 'pestForm': return [[e.p, FORMS[e.form].name, 'bad']];
+    default: return [];
+  }
+}
+// 効果を受けた人が分かるように、名前の欄に札を出し、盤面の駒に輪を出す。札は次に画面を描き直すまで残る
+function strike(hits) {
+  for (const [i, text, tone] of hits) {
+    const b = $('players').children[i]; if (!b) continue;
+    b.querySelector('.tag')?.remove(); b.classList.remove('hit', 'glad'); void b.offsetWidth;
+    b.append(h('em', { className: `tag${{ bad: ' lose', good: ' gain' }[tone] || ''}` }, text)); b.classList.add(tone === 'bad' ? 'hit' : 'glad');
+    board.ping([i], { bad: GOAL, good: GO }[tone] || INK, 1500 * brisk());
+  }
+}
+const SPOT = ['set', 'shield', 'take', 'lost', 'split', 'purse', 'gamble', 'dup', 'pack', 'share'];   // 受けた人の駒を映してから見せるもの
+const spot = (who) => (who.length > 1 ? board.setStage(0) : board.focus(shown.at[who[0]]));
+// 使ったカードを、使った人・内容・相手つきで大きく出す。そのあと、効果を受ける人の欄へ飛んでいく
+async function showCard(e) {
+  const c = CARDS[e.card], box = $('cast'), go = c.dice || c.needs === 'number', more = { number: () => `${e.to}マス進む`, city: () => `行き先：${BOARD[e.to].name}`, deed: () => `物件：${DEEDS[e.to].title}` }[c.needs]?.();
+  const card = h('div', { className: `played${e.aim.some(isMe) ? ' me' : ''}`, style: { '--c': game.s.players[e.p].color } }, h('p', { className: 'by' }, chip(e.p), 'がカードを使った'), medal(e.card), h('b', { className: 'num' }, c.name), h('p', {}, c.text),
+    more && h('p', { className: 'more' }, more), e.aim.length > 0 && h('p', { className: 'aim' }, '相手', e.aim.map(chip)));
+  box.replaceChildren(card); box.className = 'on'; await hold(e.aim.length ? 2100 : go ? 1200 : 1600);
+  if (!go && !still() && !document.hidden) {
+    const a = card.getBoundingClientRect(), list = e.aim.length ? e.aim : [e.p];
+    for (const [k, i] of list.entries()) {
+      const b = $('players').children[i]?.getBoundingClientRect(), one = k ? box.appendChild(card.cloneNode(true)) : card; if (!b) continue;
+      one.animate({ transform: ['none', `translate(${b.x + b.width / 2 - a.x - a.width / 2}px, ${b.y + b.height / 2 - a.y - a.height / 2}px) scale(.1)`], opacity: [1, 0.6] }, { duration: 340 * brisk(), easing: 'ease-in', fill: 'forwards' });
+    }
+    await hold(340);
+  }
+  box.className = ''; box.replaceChildren();
+}
+// 目的地に着いたときのお祝い。紙ふぶきは、着いた人の色・黄・白だけ
+function confetti(box, color, late) {
+  const w = box.clientWidth, y = box.clientHeight, k = brisk();
+  for (let n = 0; n < 46; n++) {
+    const left = n % 2, x = left ? -10 : w + 10, up = y * (0.35 + Math.random() * 0.6), far = (left ? 1 : -1) * w * (0.12 + Math.random() * 0.72), spin = 360 + Math.random() * 900, tilt = `rotate3d(${Math.random().toFixed(2)}, 1, ${Math.random().toFixed(2)}, `;
+    const at = (dx, dy, a) => `translate(${x + dx}px, ${y * 0.96 - dy}px) ${tilt}${a}deg)`;
+    const bit = h('i', { style: { background: [color, GO, '#fff'][n % 3], width: `${7 + n % 4 * 2}px`, height: `${10 + n % 3 * 3}px` } }); box.append(bit);
+    bit.animate([{ transform: at(0, 0, 0), opacity: 1, easing: 'cubic-bezier(.1,.7,.4,1)' }, { transform: at(far, up, spin * 0.5), opacity: 1, offset: 0.36, easing: 'cubic-bezier(.4,0,.8,.6)' }, { transform: at(far * 1.25, -30, spin), opacity: 1 }], { duration: (1900 + Math.random() * 900) * k, delay: (late + Math.random() * 180) * k, fill: 'both' });
+  }
+}
+async function party(e) {
+  const box = $('party'), sum = h('b', { className: 'num' }, plus(e.amount)), flag = h('span', { className: 'mark' }), color = game.s.players[e.p].color; flag.innerHTML = FLAG;
+  box.replaceChildren(h('div', { className: 'rays' }), h('div', { className: 'plate' }, h('p', {}, flag, '目的地に到着！'), h('b', { className: 'num' }, BOARD[e.at].name), h('p', {}, chip(e.p), 'が一番乗り'), sum, e.twice && h('p', {}, 'お祝い2倍券で2倍！')));
+  box.className = 'on'; board.focus(e.at); board.cheer(e.p, 1900 * brisk()); strike(impact(e));
+  if (!still() && !document.hidden) {                    // 金額は、ファンファーレの最後の音に合わせて数え終わる
+    confetti(box, color, 0); confetti(box, color, 1050); const unit = e.amount % 10000 ? 1000 : 10000;
+    const t0 = performance.now(), count = (now) => { const k = Math.min(1, Math.max(0, (now - t0) / 1050)); sum.textContent = plus(Math.floor(e.amount * k / unit) * unit); if (k < 1) requestAnimationFrame(count); };
+    requestAnimationFrame(count);
+  }
+  await hold(3700); box.className = ''; box.replaceChildren();
+}
 // 演出。終わってから画面全体を最新の局面に合わせる
 async function play(g, ev) {
   $('panel').replaceChildren(h('p', { className: 'note' }, '進行中…')); board.setMarks(); leftSign(null); pad();
+  const by = ev.find((e) => e.k === 'use')?.p;
   for (const e of ev) {
     if (game !== g) return;
-    const w = note(e);
+    const w = note(e), hits = impact(e, by);
     if (e.k !== 'pest') cue(e, w);
+    if (e.k === 'use' || e.k === 'arrive') { $('say').textContent = w[0]; await (e.k === 'use' ? showCard : party)(e); continue; }
     if (e.k === 'roll') { await showDice(e.dice, ...rollLabel(e)); continue; }
     // 自分で歩いた分は、もう画面の上で動かしてある
     if (e.k === 'move' && trail?.path.join() === e.path.join() && mySeats().includes(e.p)) { trail = null; moved(g, e.p, e.path.at(-1)); continue; }
     if (e.k === 'move') { board.focus(e.path[0], undefined, 250 * speed); await wait(260); strides(e.path, 230 * speed); await board.walk(e.p, e.path, 230 * speed); moved(g, e.p, e.path.at(-1)); continue; }
-    if (e.k === 'fly') { board.focus(e.at); await wait(200); board.place(e.p, e.at); moved(g, e.p, e.at); await banner(...w, 1000); continue; }
-    if (e.k === 'use') { await banner(...w, 1200, medal(e.card)); continue; }
+    if (e.k === 'fly') { board.focus(e.at); await wait(200); board.place(e.p, e.at); moved(g, e.p, e.at); strike(hits); await banner(...w, hits.length ? 1500 : 1000); continue; }
     if (e.k === 'pest') {
       if (e.dice) await showDice(e.dice, '合計 ', h('b', { className: 'num' }, sumOf(e.dice)));
       cue(e, w);
@@ -378,12 +461,16 @@ async function play(g, ev) {
       if (e.what === 'back') { board.focus(e.path[0], undefined, 250 * speed); strides(e.path, 230 * speed); await board.walk(e.p, e.path, 230 * speed); moved(g, e.p, e.path.at(-1)); }
       continue;
     }
-    if (e.k.startsWith('pest')) { await banner(...w, e.k === 'pestForm' ? 2200 : 1600, pestPic(e.form)); continue; }
+    if (e.k.startsWith('pest')) { strike(hits); await banner(...w, e.k === 'pestForm' ? 2200 : 1600, pestPic(e.form)); continue; }
     if (e.k === 'goal') { board.setGoal(e.at); shown.goal = e.at; gauge(); board.focus(e.at); await banner(...w, 1700); continue; }
     if (e.k === 'settle') { await settleSheet(e); continue; }
+    if (SPOT.includes(e.k)) { board.setBlocks(g.s.blocks.map((b) => b.at)); spot(hits.map(([i]) => i)); await wait(300); }
+    strike(hits);
+    if (e.k === 'set' || e.k === 'shield') { await banner(...w, 1800 * brisk() / speed, medal(e.card || 'shield')); continue; }
     if (w && w[0]) await banner(...w, { big: 1800, bad: 1500, good: 1100, '': 900 }[w[1]]);
   }
-  if (game === g) render();
+  if (game !== g) return;
+  render(); if (by != null && g.s.turn === by) board.focus(shown.at[by]);     // 映していた相手から、手番の人へ戻る
 }
 
 // ── 目的地までのマス数。演出の間も駒の動きに合わせるため、いま画面に見せている位置と目的地で数える
@@ -410,12 +497,14 @@ const here = s.step === 'move' && trail?.key === trailKey() ? trail.path.at(-1) 
     const b = h('button', { type: 'button', className: `pl${i === s.turn ? ' turn' : ''}${off ? ' off' : ''}`, style: { '--c': p.color }, on: { click: () => playerSheet(i) } },
       h('b', {}, `${off ? '切断中' : `${rank.indexOf(i) + 1}位`} ${p.name}`), h('span', { className: p.cash < 0 ? 'minus' : '' }, yen(p.cash)), farMark());
     if (s.pest?.on === i) b.append(pestPic(s.pest.form));
+    const now = p.rest ? '休み' : p.pace ? '低速' : p.sealed ? '封印' : ''; if (now) b.append(h('em', { className: 'state' }, now));
     return b;
   }));
   gauge();
   board.setSeason({ summer: 'summer', winter: 'winter' }[seasonOf(s.month)] || (s.month < 6 ? 'spring' : 'autumn'));
   board.setGoal(s.goal);
   board.setOwners((id) => (deedsAt[id] && isMonopoly(s, id) ? s.players[s.owner[deedsAt[id][0]]].color : ''));
+  board.setBlocks(s.blocks.map((b) => b.at));
   board.sync(s, here);
   panel(); ring();
 }
@@ -503,20 +592,21 @@ function movePanel(put, s, p) {
   const at = s.players[p].at;
   if (trail?.key !== trailKey()) { trail = { key: trailKey(), path: [at] }; board.focus(at); }
   const path = trail.path, here = path.at(-1), left = s.steps - (path.length - 1), dist = distancesFrom(s.goal);
-  const ways = left ? nextSteps(s, p, path) : [], ends = destinations(s, p, ways.length ? left : 0, path);
+  const { open, shut } = choices(s, p, path), ends = destinations(s, p, left, path);
   const back = btn('1マスもどる', stepBack); back.disabled = path.length < 2;
-  leftSign(ways.length ? left : 0);
-  if (!ways.length) {
+  leftSign(left);
+  if (!left) {
     const met = ends.get(here).met;
     board.setMarks({ path });
     return put(h('h2', {}, `${BOARD[here].name}に止まりますか？`), h('p', {}, kindDot(BOARD[here].kind), here === s.goal ? '目的地に到着！' : `${kindName(here)}。${EFFECT[BOARD[here].kind]}`),
       met >= 0 && h('p', { className: 'note' }, `途中で${nameOf(met)}とすれ違い、${FORMS[s.pest.form].name}を押し付けられます。`),
       h('div', { className: 'btns foot' }, back, btn('ここに止まる', stop, 'main')));
   }
-  board.setMarks({ stops: [...ends.keys()], path, ways });
-  put(h('h2', {}, path.length > 1 ? `${BOARD[here].name}から` : rolled?.only ? '今は1マスだけ進めます' : `${s.steps}マス進めます`),
-    h('div', { className: 'ways' }, ways.map((id) => h('button', { type: 'button', on: { click: () => stepTo(id) } }, h('span', { className: 'arrow' }, ARROW[headingOf(here, id)]),
-      h('span', {}, kindDot(BOARD[id].kind), BOARD[id].halt ? `${BOARD[stationAhead(here, id)].name}方面` : BOARD[id].name, h('small', {}, linesBetween(here, id).map((l) => h('i', { style: { '--c': l[1] }, title: l[0] })), linesBetween(here, id)[0][0]))))),
+  board.setMarks({ stops: [...ends.keys()], path, ways: open });
+  const way = (id, no) => h('button', { type: 'button', disabled: !!no, on: { click: () => stepTo(id) } }, h('span', { className: 'arrow' }, ARROW[headingOf(here, id)]),
+    h('span', {}, kindDot(BOARD[id].kind), BOARD[id].halt ? [BOARD[stationAhead(here, id)].name, h('span', { className: 'keep' }, '方面')] : BOARD[id].name, h('small', {}, no || [...linesBetween(here, id).map((l) => h('i', { style: { '--c': l[1] }, title: l[0] })), linesBetween(here, id)[0][0]])));
+  put(h('h2', {}, path.length > 1 ? `${BOARD[here].name}から` : rolled && limit(rolled) > 0 ? `今は${s.steps}マスだけ進めます` : `${s.steps}マス進めます`),
+    h('div', { className: 'ways' }, open.map((id) => way(id)), shut.map(([id, n]) => way(id, n ? `${n}マスで行き止まり` : '通行止め'))),
     h('div', { className: 'btns foot' }, back, btn(`止まれるマス（${ends.size}）`, () => endSheet(ends, dist))));
 }
 const canStep = () => game && game.s.step === 'move' && myTurn() && !stepping && trail?.key === trailKey();
@@ -527,7 +617,7 @@ async function walkOn(ids) {
   stepping = false;
   if (game === g && trail === t) { board.sync(g.s, t.path.at(-1)); panel(); }
 }
-const stepTo = (id) => { if (canStep() && nextSteps(game.s, game.s.turn, trail.path).includes(id)) walkOn([id]); };
+const stepTo = (id) => { if (canStep() && choices(game.s, game.s.turn, trail.path).open.includes(id)) walkOn([id]); };
 async function stepBack() {
   if (!canStep() || trail.path.length < 2) return;
   const g = game, t = trail, here = t.path.at(-1), from = t.path.at(-2); stepping = true;
@@ -552,16 +642,17 @@ function leftSign(n) { $('left').hidden = n == null; if (n != null) $('left').re
 document.addEventListener('keydown', (e) => {
   if ($('sheet').open || $('game').hidden || !canStep() || e.ctrlKey || e.metaKey || e.altKey) return;
   const dir = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[e.key], here = trail.path.at(-1);
-  if (dir) { const id = nextSteps(game.s, game.s.turn, trail.path).find((x) => headingOf(here, x) === dir); e.preventDefault(); if (id != null && trail.path.length <= game.s.steps) stepTo(id); } else if (e.key === 'Backspace') { e.preventDefault(); stepBack(); }
+  if (dir) { const id = choices(game.s, game.s.turn, trail.path).open.find((x) => headingOf(here, x) === dir); e.preventDefault(); if (id != null) stepTo(id); } else if (e.key === 'Backspace') { e.preventDefault(); stepBack(); }
 });
 
 function onStation(id) {
   if (!game || stepping) return;
-  if (canStep()) { const left = game.s.steps - trail.path.length + 1; if (left > 0 && nextSteps(game.s, game.s.turn, trail.path).includes(id)) return stepTo(id); if (goTo(id)) return; }
+  if (canStep()) { if (choices(game.s, game.s.turn, trail.path).open.includes(id)) return stepTo(id); if (goTo(id)) return; }
   const st = BOARD[id], { s } = game;
   const mine = mySeats()[0] ?? s.turn;
   sheet(h('h2', {}, st.name), h('div', { className: 'lines' }, st.lines.map((l) => h('span', { style: { '--c': LINES[l][1] } }, LINES[l][0]))),
     h('p', {}, kindDot(st.kind), `${kindName(id)}・目的地まで${distancesFrom(s.goal)[id]}マス・${nameOf(mine)}から${distancesFrom(id)[s.players[mine].at]}マス`),
+    blockedAt(s, id) >= 0 && h('p', {}, h('b', {}, '通行止め'), `：${nameOf(blockedAt(s, id))}の次の番まで、ほかの人は通れません`),
     deedsAt[id] && h('div', { className: 'goods' }, deedsAt[id].map((d) => h('div', { className: 'good off' }, h('span', { className: 'dot', style: { '--c': s.owner[d] >= 0 ? s.players[s.owner[d]].color : '#fff', border: '1px solid #999' } }), h('b', {}, DEEDS[d].title), h('span', { className: 'price' }, yen(DEEDS[d].price)), h('small', {}, `収益率${DEEDS[d].rate}%${s.owner[d] >= 0 ? `・${nameOf(s.owner[d])}の物件` : '・持ち主なし'}`)))),
     btn('閉じる', closeSheet));
 }
@@ -615,7 +706,7 @@ function result() {
 
 function showHelp() {
   sheet(h('h2', {}, '遊び方'),
-    h('ul', {}, ['サイコロは上を向いた面が出た目です。その数だけ、矢印かマスを押して1マスずつ進みます。乗り換えは自由で、止まる前なら「1マスもどる」でやり直せます。その場で折り返せるのは終点だけです。', '盤面は「−」と「＋」で、全体・広域・周辺・標準・拡大の5段階に切り替わります。まん中を押すと段階を選べます。「盤面を広く」を押すと操作の欄が小さくなります。', '音楽と効果音は「その他」で別々に切れます。スマホがマナーモードだと鳴らないことがあります。', 'パソコンでは矢印キーで進み、Backspace でもどれます。',
+    h('ul', {}, ['サイコロは上を向いた面が出た目です。その数だけ、矢印かマスを押して1マスずつ進みます。乗り換えは自由で、止まる前なら「1マスもどる」でやり直せます。', '出た目はちょうど使い切ります。突き当たりで折り返すことはできないので、マスが余る行き止まりの向きには進めません。', '盤面は「−」と「＋」で、全体・広域・周辺・標準・拡大の5段階に切り替わります。まん中を押すと段階を選べます。「盤面を広く」を押すと操作の欄が小さくなります。', '音楽と効果音は「その他」で別々に切れます。スマホがマナーモードだと鳴らないことがあります。', 'パソコンでは矢印キーで進み、Backspace でもどれます。',
       '目的地に一番乗りすると到着金がもらえ、次の目的地が決まります。名前の欄の赤い旗の数字は、それぞれの目的地までのマス数です。', '駅と駅の間が長い所には、駅ではないマスもあり、ここも1マスと数えます。', '物件の駅（駅舎のあるマス）に止まると物件を買えます。毎年3月の決算で収益が入り、1駅の物件を全部持つと収益が2倍になります。',
       '最後の決算で、所持金と物件の合計がいちばん多い人の勝ちです。'].map((t) => h('li', {}, t))),
     h('h3', {}, 'マスの種類'), h('ul', {}, [['plus', 'お金がもらえる。夏は2倍、冬は半分'], ['minus', 'お金を失う。夏は半分、冬は2倍'], ['card', 'カードを1枚もらえる'], ['shop', 'カードを売り買いできる'], ['city', '物件を買える。目的地にもなる']].map(([k, t]) => h('li', {}, kindDot(k), h('b', {}, KIND[k]), `：${t}`))),

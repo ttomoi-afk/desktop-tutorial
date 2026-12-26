@@ -108,6 +108,7 @@ h1 { font-size: clamp(40px, 12vw, 60px); -webkit-text-stroke: 9px var(--back); p
 #banner { position: absolute; left: 12px; right: 12px; bottom: calc(var(--pad, 0px) + 16px); margin: 0 auto; width: fit-content; max-width: calc(100% - 24px); background: var(--ink); color: #fff; border-radius: 14px; padding: 10px 16px; font-weight: 800; text-align: center; opacity: 0; transition: opacity .15s; pointer-events: none; }
 #banner.on { opacity: 1; }
 #banner:has(svg) { display: flex; align-items: center; gap: 12px; text-align: left; } #banner .pest { flex: none; width: 74px; height: 74px; margin: -6px 0; } #banner .pest.big { width: 104px; height: 104px; } #banner .pest.chibi { width: 52px; height: 52px; }
+#banner .medal { color: var(--ink); }
 #banner.big { background: var(--yellow); color: var(--ink); font-size: 19px; }
 #dice { position: absolute; left: 0; right: 0; top: calc((100% - var(--pad, 0px)) / 2 - 70px); display: grid; justify-items: center; gap: 30px; opacity: 0; pointer-events: none; }
 #dice.on { opacity: 1; }
@@ -125,6 +126,35 @@ h1 { font-size: clamp(40px, 12vw, 60px); -webkit-text-stroke: 9px var(--back); p
 .face i { border-radius: 50%; margin: 2px; background: radial-gradient(circle at 40% 30%, #4a3f3b, var(--ink) 60%); }
 .f1 i { background: radial-gradient(circle at 40% 30%, #f4565b, var(--red) 60%); margin: -3px; }
 
+
+/* ── 使ったカードと、ゴールのお祝い。どちらも、操作の欄に隠れない範囲のまん中に出す */
+#cast, #party { position: absolute; inset: 0 0 var(--pad, 0px); display: grid; place-items: center; opacity: 0; pointer-events: none; }
+#cast.on, #party.on { opacity: 1; } #cast.on { background: rgb(38 43 49 / .28); }
+#say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.chip { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; } .chip::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--c); }
+.played { grid-area: 1 / 1; width: min(290px, calc(100% - 40px)); max-height: calc(100% - 16px); display: grid; justify-items: center; gap: 8px; padding: 0 16px 16px; border-radius: 18px; overflow: hidden; background: #fff; box-shadow: 0 8px 30px rgb(38 43 49 / .4); text-align: center; line-height: 1.45; animation: turn .34s cubic-bezier(.2, .9, .3, 1.2); }
+@keyframes turn { from { opacity: 0; transform: perspective(700px) rotateY(80deg) scale(.7); } }
+.played .by { justify-self: stretch; display: flex; justify-content: center; align-items: center; gap: 6px; margin: 0 -16px 4px; padding: 7px 12px; border-top: 8px solid var(--c); background: var(--tint); font-size: 14px; font-weight: 500; }
+.played .medal { width: 76px; height: 76px; border-radius: 18px; } .played .medal svg { width: 52px; height: 52px; }
+.played > b { font-size: 23px; } .played > p { font-size: 15px; text-wrap: balance; } .played .more { font-weight: 800; }
+.played .aim { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; justify-self: stretch; padding: 7px 10px; border-radius: 12px; background: var(--tint); font-weight: 800; } .played.me .aim { background: var(--red); color: #fff; } .played.me .chip::before { box-shadow: 0 0 0 2px #fff; }
+/* 名前の欄の札（いま起きたこと）と、続いている状態 */
+.pl > span:not(.far) { grid-row: 2; }
+.pl > .tag { grid-area: 2 / 1 / 3 / -1; justify-self: start; align-self: center; z-index: 1; margin: -4px 0 -4px -3px; max-width: 100%; padding: 1px 8px; border-radius: 8px; background: var(--ink); color: #fff; font-size: 13px; font-weight: 800; font-style: normal; white-space: nowrap; overflow: hidden; animation: pop .2s both; }
+.pl:has(.tag) > span:not(.far) { visibility: hidden; }
+.pl > .tag.lose { background: var(--red); } .pl > .tag.gain { background: var(--yellow); color: var(--ink); }
+.pl.hit { animation: shake .45s; } .pl.glad { animation: lift .45s; }
+@keyframes shake { 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
+@keyframes lift { 40% { transform: translateY(-5px); } }
+.pl > .state { position: absolute; right: 6px; bottom: 6px; padding: 0 5px; border-radius: 6px; background: #fff; box-shadow: inset 0 0 0 1.5px var(--deep); color: var(--deep); font-size: 11px; font-weight: 800; font-style: normal; line-height: 1.6; } .pl:has(.pest) > .state { right: 31px; }
+/* ゴール */
+#party { overflow: hidden; grid-template-rows: repeat(2, minmax(0, 1fr)); } #party > i { position: absolute; left: 0; top: 0; border-radius: 2px; box-shadow: 0 0 0 .5px rgb(38 43 49 / .25); }
+.rays { position: absolute; left: calc(50% - 85vmax); top: calc(50% - 85vmax); width: 170vmax; height: 170vmax; border-radius: 50%; background: repeating-conic-gradient(rgb(255 201 31 / .55) 0 10deg, transparent 10deg 20deg); -webkit-mask: radial-gradient(closest-side, transparent 5%, #000 9%, transparent 62%); mask: radial-gradient(closest-side, transparent 5%, #000 9%, transparent 62%); animation: rays 14s linear infinite, pop .3s; }
+@keyframes rays { to { rotate: 1turn; } }
+.plate { position: relative; z-index: 1; grid-area: 1 / 1; align-self: safe end; margin: 10px 0 46px; min-width: 230px; max-width: calc(100% - 24px); display: grid; justify-items: center; gap: 2px; padding: 14px 26px 16px; border: 5px solid #fff; border-radius: 24px; background: var(--yellow); box-shadow: 0 8px 30px rgb(38 43 49 / .35); font-size: 16px; font-weight: 800; text-align: center; animation: burst .5s cubic-bezier(.2, .9, .3, 1.5); }
+@keyframes burst { from { opacity: 0; transform: scale(.4); } }
+.plate p { display: flex; align-items: center; gap: 6px; } .plate > .num { font-size: 32px; } .plate > .num:nth-child(4) { white-space: nowrap; } .plate > p + .num:not(:last-child) { margin: 2px 0; } .plate .flag { width: 22px; height: 22px; display: block; }
+
 /* ── 操作パネル */
 #panel h2 { font-size: 18px; }
 /* たたむと、見出しと主なボタンだけを残して盤面を広くする */
@@ -140,6 +170,7 @@ h1 { font-size: clamp(40px, 12vw, 60px); -webkit-text-stroke: 9px var(--back); p
 .ways .arrow { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--yellow); display: grid; place-items: center; font-size: 17px; line-height: 1; }
 .ways small { display: block; font-weight: 500; font-size: 13px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ways i { display: inline-block; width: 14px; height: 6px; border-radius: 3px; background: var(--c); margin-right: 4px; vertical-align: 2px; }
+.ways button:disabled { opacity: 1; background: var(--tint); border-color: var(--line); color: var(--soft); } .ways :disabled .arrow { background: var(--line); } .ways :disabled .kind { opacity: .5; } .ways :disabled small { white-space: normal; }
 .hand { grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); }
 .keep { white-space: nowrap; }
 .ends { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); grid-auto-rows: max-content; }
@@ -188,6 +219,12 @@ dialog::backdrop { background: rgb(38 43 49 / .5); }
   #players:has(.pl:nth-child(3):last-child) .pl { grid-template-columns: minmax(0, 1fr); } #players:has(.pl:nth-child(3):last-child) .far { grid-area: 3 / 1; }
   #players:has(.pl:nth-child(3):last-child) .pl > span { padding-right: 0; }
 }
+@media (min-width: 360px) and (max-width: 899px) {
+  #players:has(.pl:nth-child(3):last-child) .state { top: 6px; right: 5px; bottom: auto; } #players:has(.pl:nth-child(3):last-child) .pl:has(.state) > b { padding-right: 32px; }
+}
+@media (max-width: 359px) {
+  #players:has(.pl:nth-child(3):last-child) .pl:has(.state) .far i { display: none; } #players:has(.pl:nth-child(3):last-child) .state { padding: 0 3px; right: 4px; font-size: 10px; } #players:has(.pl:nth-child(3):last-child) .pl:has(.pest) > .state { right: 27px; }
+}
 @media (min-width: 900px) {
   .home-in { padding-left: 6vw; width: min(100%, 560px); align-content: center; }
   #poster { height: 100%; min-height: 0; object-position: 50% 50%; -webkit-mask: linear-gradient(90deg, rgb(0 0 0 / .1) 12%, #000 52%); mask: linear-gradient(90deg, rgb(0 0 0 / .1) 12%, #000 52%); }
@@ -200,6 +237,7 @@ dialog::backdrop { background: rgb(38 43 49 / .5); }
   #players { border-left: 1px solid var(--line); }
   .pl { padding-right: 14px; } .pl > span:not(.far) { grid-column: 1; } .pl:has(.pest) > :is(b, span:not(.far)) { padding-right: 40px; }
   .pl > .far { grid-area: 1 / 2 / 3 / 3; align-self: center; font-size: 13px; } .far b { display: inline-block; min-width: 1.5em; text-align: right; font-size: 22px; } .far .flag { width: 15px; height: 15px; }
+  .pl > .state, .pl:has(.pest) > .state { right: 150px; bottom: auto; top: 50%; translate: 0 -50%; }
   .pl .pest, .pl .pest.big, .pl .pest.chibi { right: 104px; bottom: auto; top: 50%; translate: 0 -50%; } .pl .pest { width: 34px; height: 34px; }
   #goal { flex: 0 1 460px; }
 }

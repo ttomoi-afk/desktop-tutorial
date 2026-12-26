@@ -2,7 +2,7 @@
 // 依存なし。失敗があれば終了コード1。
 import { BOARD, CITY_IDS, DEEDS, HALTS, LINES, STATIONS, TRACKS, deedsAt, distancesFrom, idOf, stationAhead, wayOf } from './map.js';
 import { GROUND, OBJECTS } from './land.js';
-import { CARDS, FORMS, RULES, act, assetsOf, costOf, cpuAction, destinations, grabCost, humans, incomeOf, isMonopoly, newGame, offers, pathTo, whyNot } from './engine.js';
+import { choices, CARDS, FORMS, RULES, act, assetsOf, costOf, cpuAction, destinations, grabCost, humans, incomeOf, isMonopoly, newGame, nextSteps, offers, pathTo, whyNot } from './engine.js';
 import { KINDS } from './cards.js';
 
 let ok = 0, ng = 0;
@@ -38,7 +38,7 @@ eq('中央線と阪神が九条で乗り換え', BOARD[at('九条')].lines.map((
   const s = game(); s.players[0].at = at('コスモスクエア');
   eq('1マスで行けるマス', names(s, 0, 1), ['コスモスクエア〜大阪港間', 'トレードセンター前', '夢洲'].sort());
   yes('途中のマスも1マスと数える', !names(s, 0, 1).includes('大阪港') && names(s, 0, 2).includes('大阪港'));
-  yes('終点では引き返せる', names(s, 0, 2).includes('コスモスクエア'));
+  yes('行き止まりでは折り返せない', !names(s, 0, 2).includes('コスモスクエア'));
   s.players[0].at = at('弁天町');
   yes('途中の駅では引き返せない', !names(s, 0, 2).includes('弁天町'));
   const end = [...destinations(s, 0, 5).values()][0], path = pathTo(end);
@@ -56,6 +56,26 @@ eq('中央線と阪神が九条で乗り換え', BOARD[at('九条')].lines.map((
   eq('歩数が足りない道は無効', go(3, ids('弁天町', '朝潮橋', '大阪港'))[0], null);
   eq('進みすぎの道は無効', go(1, ids('弁天町', '朝潮橋', '大阪港'))[0], null);
   eq('途中で折り返す道は無効', go(2, ids('弁天町', '朝潮橋', '弁天町'))[0], null);
+  { // 行き止まりまで足りる道だけ選べる。関西空港まで4マスの りんくうタウン から
+    const from = 'りんくうタウン', far = distancesFrom(at('関西空港'))[at(from)], s = moving(game(), from, far + 2), dead = [at(from)];
+    while (dead.at(-1) !== at('関西空港')) dead.push(nextSteps(s, 0, dead).find((x) => distancesFrom(at('関西空港'))[x] < distancesFrom(at('関西空港'))[dead.at(-1)]));
+    eq('行き止まりでは、次に進めるマスがない', [dead.length - 1, nextSteps(s, 0, dead)], [far, []]);
+    { const { open, shut } = choices(s, 0, dead.slice(0, 1)); eq('足りない向きは、選べない側に分かれる', [open.includes(dead[1]), shut, open.length], [false, [[dead[1], far]], BOARD[dead[0]].next.length - 1]); }
+    eq('行き止まりへ入った道からは、止まれるマスがない', destinations(s, 0, 2, dead.slice()).size, 0);
+    eq('マスが余ったまま、行き止まりには止まれない', act(structuredClone(s), { t: 'move', p: 0, path: dead }), null);
+    eq('行き止まりで折り返した道は無効', act(structuredClone(s), { t: 'move', p: 0, path: [...dead, dead.at(-2), dead.at(-3)] }), null);
+    const ends = destinations(s, 0, far + 2); yes('反対の向きには、ちょうど進める道がある', ends.size > 0 && [...ends.values()].every((e) => { const w = pathTo(e); return w.length === far + 3 && w.every((x, i) => i < 2 || x !== w[i - 2]); }));
+    s.steps = far; eq('ちょうどなら、行き止まりにも止まれる', act(structuredClone(s), { t: 'move', p: 0, path: dead })[0].path, dead);
+  }
+  { // どのマスからでも、どの目でも、進める道が必ずある
+    const s = game(); let short = 0; for (const b of BOARD) { s.players[0].at = b.id; for (const n of [1, 2, 3, 4, 5, 6, 12, 24]) if (!destinations(s, 0, n).size) short++; } eq('通行止めがなければ、どこからでもちょうど進める', short, 0);
+  }
+  { // 通行止めで行き止まり側に閉じ込められたら、進める所まで
+    const s = game([0, 0], 1, 3), k = at('関西空港'), next = BOARD[k].next[0], after = BOARD[next].next.find((x) => x !== k); s.players[0].at = k; s.blocks = [{ at: after, by: 1 }];
+    let ev; do { ev = act(Object.assign(s, { step: 'act' }), { t: 'roll', p: 0 }); } while (ev[0].dice[0] < 2);
+    eq('閉じ込められたら1マスだけ進む', [s.steps, ev[0].cut, [...destinations(s, 0, s.steps).keys()], act(s, { t: 'move', p: 0, path: [k, next] })?.[0].k], [1, 1, [next], 'move']);
+    s.turn = 0; s.players[0].at = k; s.blocks = [{ at: next, by: 1 }]; s.step = 'act'; act(s, { t: 'roll', p: 0 }); eq('となりが通行止めなら、その場に止まる', [s.steps, act(s, { t: 'move', p: 0, path: [k] })?.[0].path], [0, [k]]);
+  }
   eq('つながっていない道は無効', go(1, ids('弁天町', '堺'))[0], null);
   eq('別の駅から始まる道は無効', go(1, ids('大阪港', '朝潮橋'))[0], null);
   eq('こわれた道は無効', go(1, 'x')[0], null);
@@ -101,6 +121,14 @@ eq('中央線と阪神が九条で乗り換え', BOARD[at('九条')].lines.map((
   { const [s] = use('again', null, (s) => { s.players[0].at = at('なんば'); }); eq('もう1回停車', [s.step, s.players[0].at], ['city', at('なんば')]); }
   { const [s, , p] = use('crawl', 1); s.turn = 1; act(s, { t: 'roll', p: 1 }); eq('とことこ運転は1マスだけ', [s.steps, p[1].pace], [1, { max: 0, left: 1 }]); }
   { const [s, , p] = use('far', 1); const d = distancesFrom(s.goal); yes('遠まわり便は遠い4分の1の駅へ', d.filter((x) => x > d[p[1].at]).length <= BOARD.length / 4); }
+  { // だれに何が起きたかを、全員の画面に見せるための出来事
+    const of = (c, to, set) => use(c, to, set)[1].filter((e) => e.k === 'use' || e.k === 'set').map((e) => e.aim || e.who);
+    for (const c of ['slow', 'crawl', 'seal', 'bill']) eq(`${c} は相手と結果が分かる`, of(c, 1), [[1], [1]]);
+    eq('手札の入れ替えは2人に起きる', of('swap', 1), [[1], [1, 0]]);
+    eq('自分に効くカードは相手なし', ['half', 'gold', 'safe', 'block'].map((c) => of(c, null)), Array(4).fill([[], [0]]));
+    eq('終電のがしは、身代わり地蔵の人を除く', of('sleep', null, (s) => { s.players[1].cards = ['shield']; }), [[1, 2], [2]]);
+    eq('防がれたら結果は出ない', of('slow', 1, (s) => { s.players[1].cards = ['shield']; }), [[1]]);
+  }
   { const [s] = use('sleep'); s.step = 'city'; s.players[0].at = at('なんば'); const month = s.month, ev = act(s, { t: 'end', p: 0 }); eq('終電のがしで、もう一度自分の番', [s.turn, s.month, kinds(ev).filter((k) => k === 'rest').length, s.players[1].rest], [0, month + 1, 2, 0]); }
   { const [s, , p] = use('gather', null, (s) => { s.players[1].at = at('堺'); s.players[2].at = at('岸和田'); s.pest = { on: 0, age: 0, form: 'normal', left: 0 }; }); eq('全員集合。貧乏神は次の番の人へ', [p.map((q) => q.at === RULES.startAt), s.pest.on], [[true, true, true], 1]); }
   { const [s, , p] = use('steal', 1, (s) => { s.players[1].cards = ['d4', 'bill']; }); eq('カードを選ぶ番になる', [s.step, s.aim, act(s, { t: 'roll', p: 0 }), act(s, { t: 'take', p: 0, c: 'bill' })], ['steal', 1, null, null]); act(s, { t: 'take', p: 0, c: 'd4' }); eq('カードちょうだい', [p[0].cards, p[1].cards, s.step, s.used], [['d4'], ['bill'], 'act', true]); }
