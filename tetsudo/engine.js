@@ -10,7 +10,7 @@ import { BOARD, CITY_IDS, DEEDS, deedsAt, distancesFrom, idOf } from './map.js';
 export { CARDS };
 
 // ルールや盤面を変えて、途中の部屋と計算が合わなくなるときは必ず上げる
-export const VERSION = 4;
+export const VERSION = 5;
 
 export const RULES = {
   startCash: 10000,
@@ -61,12 +61,32 @@ export const goalDistance = (s, p) => distancesFrom(s.goal)[s.players[p].at];
 export const humans = (s) => s.players.filter((p) => !p.cpu).length;
 const blockedFor = (s, p) => new Set(s.blocks.filter((b) => b.by !== p).map((b) => b.at));
 
-// 次に進める隣の駅。その場での折り返しは、ほかに行き先がないとき（終点など）だけ
-function ways(blocked, at, from) {
-  const open = BOARD[at].next.filter((x) => !blocked.has(x)), ahead = open.filter((x) => x !== from);
-  return ahead.length ? ahead : open;
+// 次に進める隣のマス。折り返しはできないので、行き止まりでは空になる
+const ways = (blocked, at, from) => BOARD[at].next.filter((x) => x !== from && !blocked.has(x));
+// at から（from へは戻らずに）n マスのうち、実際に進めるマス数。行き止まりで足りないときは n より小さくなる
+function reach(blocked, at, from, n) {
+  let now = [[at, from]];
+  for (let i = 0; i < n; i++) {
+    const next = new Map();
+    for (const [at, from] of now) for (const to of ways(blocked, at, from)) next.set(to * 1000 + at, [to, at]);
+    if (!next.size) return i;
+    now = [...next.values()];
+  }
+  return n;
 }
 export const nextSteps = (s, p, path) => ways(blockedFor(s, p), path[path.length - 1], path[path.length - 2] ?? -1);
+// 次に進める向きを、残りのマス数をちょうど使い切れるか で分ける。shut: [マス, そこから先も含めて進めるマス数（0 は通行止め）]
+export function choices(s, p, path) {
+  const blocked = blockedFor(s, p), here = path[path.length - 1], left = s.steps - path.length + 1, open = [], shut = [];
+  if (left > 0) for (const to of BOARD[here].next) {
+    if (to === path[path.length - 2]) continue;
+    const n = blocked.has(to) ? 0 : 1 + reach(blocked, to, here, left - 1);
+    if (n === left) open.push(to); else shut.push([to, n]);
+  }
+  return { open, shut };
+}
+// 通行止めになっているマス → 止めた人の席
+export const blockedAt = (s, id) => s.blocks.find((b) => b.at === id)?.by ?? -1;
 // 貧乏神が付いている人が、いまほかの人のいる駅 → その人の席
 function rivalsAt(s, p) {
   const here = new Map();
@@ -75,7 +95,8 @@ function rivalsAt(s, p) {
 }
 const metOn = (here, path) => { const at = path.slice(1).find((x) => here.has(x)); return at == null ? -1 : here.get(at); };
 
-// n マスちょうど進んで止まれる駅と、そこまでの道。path はすでに歩いた道（省略時は今いる駅から）。
+// n マスちょうど進んで止まれるマスと、そこまでの道。足りない道（行き止まり）は入らない。
+// path はすでに歩いた道（省略時は今いるマスから）。
 // 貧乏神が付いている人は、だれかとすれ違える道を優先する。
 export function destinations(s, p, n, path = [s.players[p].at]) {
   const blocked = blockedFor(s, p), here = rivalsAt(s, p);
@@ -89,7 +110,6 @@ export function destinations(s, p, n, path = [s.players[p].at]) {
         if (!next.has(key)) next.set(key, { at: to, from: st.at, met, prev: st });
       }
     }
-    if (!next.size) break;
     states = [...next.values()];
   }
   const ends = new Map();
@@ -98,9 +118,8 @@ export function destinations(s, p, n, path = [s.players[p].at]) {
 }
 // 自分で歩いた道が正しいか。正しければ、すれ違った相手（いなければ -1）、だめなら null
 function walked(s, p, path) {
-  if (!Array.isArray(path) || path[0] !== s.players[p].at || path.length > s.steps + 1) return null;
+  if (!Array.isArray(path) || path[0] !== s.players[p].at || path.length !== s.steps + 1) return null;
   for (let i = 1; i < path.length; i++) if (!nextSteps(s, p, path.slice(0, i)).includes(path[i])) return null;
-  if (path.length <= s.steps && nextSteps(s, p, path).length) return null;   // まだ進める
   return metOn(rivalsAt(s, p), path);
 }
 export function pathTo(st) { const path = []; for (let x = st; x; x = x.prev) path.unshift(x.at); return path; }
@@ -269,9 +288,13 @@ function pace(me) { const q = me.pace; if (!q) return 99; if (!--q.left) me.pace
 function roll(s, ev, count) {
   const cap = pace(s.players[s.turn]), max = Math.min(6, cap || 6);
   const dice = Array.from({ length: count }, () => int(s, 1, max));
-  s.steps = cap ? dice.reduce((a, b) => a + b, 0) : 1;
-  s.step = 'move';
-  ev.push({ k: 'roll', p: s.turn, dice, only: !cap });
+  start(s, ev, dice, cap ? dice.reduce((a, b) => a + b, 0) : 1, !cap);
+}
+// 進む番にする。only: 目に関係なく1マスだけ  cut: 通行止めのせいで、出た目より少ないマス数しか進めない
+function start(s, ev, dice, n, only = false) {
+  // 出た目の分だけ進める道は必ずある。足りないのは、通行止めで閉じ込められたときだけ
+  s.steps = reach(blockedFor(s, s.turn), s.players[s.turn].at, -1, n); s.step = 'move';
+  ev.push({ k: 'roll', p: s.turn, dice, only, cut: s.steps < n ? s.steps : null });
 }
 
 // ── カード
@@ -301,6 +324,13 @@ export function whyNot(s, p, c) {
   if (card.needs === 'player' && !s.players.some((_, q) => targetable(s, p, c, q))) return '使える相手がいません';
   return '';
 }
+// カードの効果を受ける相手の席。自分だけに効くカードは空
+function aimOf(s, p, c, to) {
+  if (CARDS[c].needs === 'player') return [to];
+  if (c === 'grab') return [s.owner[to]];
+  if (c === 'feed') return [s.pest.on];
+  return ['sleep', 'smash', 'gather', 'split'].includes(c) ? s.players.map((_, i) => i).filter((i) => i !== p) : [];
+}
 function playCard(s, ev, c, to) {
   const p = s.turn, me = s.players[p], card = CARDS[c], n = s.players.length, others = Array.from({ length: n - 1 }, (_, k) => (p + 1 + k) % n);
   const need = { number: () => Number.isInteger(to) && to >= 1 && to <= 6, player: () => targetable(s, p, c, to), city: () => offers(s).includes(to), deed: () => grabbable(s, p).includes(to) && grabCost(to) <= me.cash, own: () => to !== 'dup' && to !== 'bill' && me.cards.includes(to) }[card.needs];
@@ -310,11 +340,13 @@ function playCard(s, ev, c, to) {
     // 身代わり地蔵: 自分に使われた attack のカードを1回だけ防ぐ
     const hits = (q) => { if (!spend(s.players[q], 'shield')) return true; ev.push({ k: 'shield', p: q, by: p }); return false; };
     const q = s.players[to], dist = distancesFrom(s.goal);
+    // 状態だけが変わるカードの結果。who: 効果を受けた人の席
+    const set = (...who) => { if (who.length) ev.push({ k: 'set', card: c, p, who, at: me.at }); };
     if (card.free && rand(s) >= 1 / 3) me.cards.push(c);
     else if (card.free) ev.push({ k: 'worn', p, card: c });
     if (card.dice) return roll(s, ev, card.dice);
     switch (c) {
-      case 'pick': { const cap = pace(me); s.steps = cap ? Math.min(cap, to) : 1; s.step = 'move'; ev.push({ k: 'roll', p, dice: [s.steps] }); return; }
+      case 'pick': { const cap = pace(me), n = cap ? Math.min(cap, to) : 1; return start(s, ev, [n], n); }
       case 'warp': fly(s, ev, p, pick(s, CITY_IDS.filter((id) => id !== me.at && id !== s.goal))); return land(s, ev);
       case 'tour': fly(s, ev, p, open); return land(s, ev);
       case 'near': fly(s, ev, p, pick(s, BOARD.filter((b) => dist[b.id] >= 3 && dist[b.id] <= 8).map((b) => b.id))); return land(s, ev);
@@ -322,18 +354,18 @@ function playCard(s, ev, c, to) {
       case 'chase': fly(s, ev, p, q.at); if (s.pest?.on === p) passPest(s, ev, p, to); return land(s, ev);
       case 'again': return land(s, ev);
       case 'trade': if (hits(to)) { const at = me.at; fly(s, ev, p, q.at); fly(s, ev, to, at); } return;
-      case 'slow': if (hits(to)) q.pace = { max: 3, left: 1 }; return;
-      case 'crawl': if (hits(to)) q.pace = { max: 0, left: 2 }; return;
+      case 'slow': if (hits(to)) { q.pace = { max: 3, left: 1 }; set(to); } return;
+      case 'crawl': if (hits(to)) { q.pace = { max: 0, left: 2 }; set(to); } return;
       case 'far': if (hits(to)) { const line = [...dist].sort((a, b) => b - a)[Math.floor(BOARD.length / 4)]; fly(s, ev, to, pick(s, BOARD.filter((b) => dist[b.id] >= line).map((b) => b.id))); } return;
-      case 'sleep': for (const i of others) if (hits(i)) s.players[i].rest++; return;
-      case 'block': s.blocks.push({ at: me.at, by: p }); return;
+      case 'sleep': { const who = others.filter(hits); for (const i of who) s.players[i].rest++; return set(...who); }
+      case 'block': s.blocks.push({ at: me.at, by: p }); return set(p);
       case 'gather': for (const i of others) if (s.players[i].at !== me.at) fly(s, ev, i, me.at); if (s.pest?.on === p) passPest(s, ev, p, others[0]); return;
       case 'steal': if (hits(to)) { s.step = 'steal'; s.aim = to; } return;
       case 'smash': for (const i of others) if (s.players[i].cards.length && hits(i)) { const lost = take(s, s.players[i].cards.map((_, k) => k), 2).sort((a, b) => b - a).map((k) => s.players[i].cards.splice(k, 1)[0]); if (lost.length) ev.push({ k: 'lost', p: i, cards: lost }); } return;
-      case 'swap': if (hits(to)) [me.cards, q.cards] = [q.cards, me.cards]; return;
-      case 'seal': if (hits(to)) q.sealed = 2; return;
-      case 'half': me.sale = 50; return;
-      case 'gold': me.sale = 90; return;
+      case 'swap': if (hits(to)) { [me.cards, q.cards] = [q.cards, me.cards]; set(to, p); } return;
+      case 'seal': if (hits(to)) { q.sealed = 2; set(to); } return;
+      case 'half': me.sale = 50; return set(p);
+      case 'gold': me.sale = 90; return set(p);
       case 'grab': { const from = s.owner[to], cost = grabCost(to); if (hits(from)) { me.cash -= cost; s.players[from].cash += cost; s.owner[to] = p; ev.push({ k: 'grab', p, from, ids: [to], cost, monopoly: isMonopoly(s, me.at) }); } return; }
       case 'split': { const amount = Math.floor(s.players.reduce((a, x) => a + x.cash, 0) / n); s.players.forEach((x) => { x.cash = amount; }); ev.push({ k: 'split', p, amount }); return; }
       case 'purse': if (hits(to)) { [me.cash, q.cash] = [q.cash, me.cash]; ev.push({ k: 'purse', p, q: to }); } return;
@@ -341,10 +373,10 @@ function playCard(s, ev, c, to) {
       case 'dup': me.cards.push(to); ev.push({ k: 'dup', p, card: to }); return;
       case 'pack': { const got = []; for (let i = 0; i < 3; i++) { const x = pick(s, DECK); if (giveCard(s, p, x)) got.push(x); } ev.push({ k: 'pack', p, cards: got }); return; }
       case 'regoal': newGoal(s, ev); return;
-      case 'safe': me.safe = 3; return;
+      case 'safe': me.safe = 3; return set(p);
       case 'away': if (hits(to)) passPest(s, ev, p, to); return;
       case 'feed': if (hits(s.pest.on)) transform(s, ev, 'big'); return;
-      case 'bill': if (hits(to)) q.cards.push('bill');
+      case 'bill': if (hits(to)) { q.cards.push('bill'); set(to); }
     }
   };
 }
@@ -375,7 +407,7 @@ export function act(s, a) {
       if (!use) return null;
       mix();
       spend(me, a.c); s.used = true;
-      ev.push({ k: 'use', p, card: a.c, to: a.to ?? null });
+      ev.push({ k: 'use', p, card: a.c, to: a.to ?? null, aim: aimOf(s, p, a.c, a.to) });
       use();
       return ev;
     }

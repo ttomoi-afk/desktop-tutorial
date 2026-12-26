@@ -7,7 +7,7 @@ import { FORM_COLOR } from './icons.js';
 import { ARROW, DECK_Y, FLAG_POLE, PEST_BODY, STATION_ROOF, TRAIN, WHEEL, palette } from './models.js';
 import { CHUNK, CHUNKS, FLOOR, X0, X1, Y0, Y1, buildChunk, buildFarRails, buildWater, courseOf, rideHeight, stationAt, wheels } from './world.js';
 import { COLS, GUIDE, KY, ROWS, labels } from './layout.js';
-import { GO, GOAL, INK, MARK, ROOF, WATER, nextStage, stageOf, stageSizes } from './look.js';
+import { GO, GOAL, INK, MARK, ROOF, WATER, hopAt, nextStage, noEntry, ringAt, stageOf, stageSizes } from './look.js';
 
 const FONT = '"M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Yu Gothic UI", sans-serif';
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -109,7 +109,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
   }
 
   // ── 駒と印
-  let tokens = [], front = 0, goal = -1, ends = null, trail = null, nexts = [];
+  let tokens = [], front = 0, goal = -1, ends = null, trail = null, nexts = [], blocks = [], rings = [], hop = null;   // rings: 効果を受けた駒の輪 hop: はねている駒
   const blob = picture(64, 64, (c) => { const g = c.createRadialGradient(32, 32, 6, 32, 32, 32); g.addColorStop(0, 'rgb(20 15 10 / .55)'); g.addColorStop(1, 'rgb(20 15 10 / 0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64); });
   const blobMat = new T.MeshBasicMaterial({ map: blob, transparent: true, depthWrite: false }), trainGeo = geometry(TRAIN), pestGeo = geometry(PEST_BODY);
   const pestMats = Object.fromEntries(Object.entries(FORM_COLOR).map(([f, c]) => { const t = chart(); return [f, { t, c, m: new T.MeshLambertMaterial({ map: t }) }]; })), PEST_SIZE = { normal: 1.15, chibi: 0.8, big: 1.65, storm: 1.25 };
@@ -119,6 +119,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
   scene.add(flag);
   const shine = new T.MeshBasicMaterial({ color: GO }), shineRed = new T.MeshBasicMaterial({ color: GOAL }), path3 = new T.MeshBasicMaterial({ color: GO, transparent: true, opacity: 0.86 });
   const arrowGeo = geometry(ARROW), arrowMat = new T.MeshLambertMaterial({ map: colors, emissive: '#5a4200' }), TURN = { right: 0, up: Math.PI / 2, left: Math.PI, down: -Math.PI / 2 }, STEP = { right: [1, 0], left: [-1, 0], up: [0, -1], down: [0, 1] };
+  const ringGeo = new T.TorusGeometry(1, 0.09, 6, 48).rotateX(Math.PI / 2);
   const grown = () => Math.max(1, 15 / cam.z);           // 引いて見たときも、駒と印は小さくしすぎない
   const slot = (i, n, s) => (n < 2 ? [0, 0.13] : n < 3 ? [[-0.2, 0.02], [0.2, 0.3]][i] : [[-0.32, -0.02], [0.32, -0.02], [-0.32, 0.32], [0.32, 0.32]][i]).map((v) => v * (s.w ? 1.25 : 1));
   // 駅から駅への道のり。t: 0〜1 での位置・高さ・向き
@@ -128,7 +129,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
   const wake = () => { dirty = true; if (!raf && !document.hidden) raf = requestAnimationFrame(frame); };
   function frame(now) {
     raf = 0; if (document.hidden) return;
-    const shown = canvas.clientWidth > 0, busy = fly || walking || fingers.size || waiting.length;
+    const shown = canvas.clientWidth > 0, busy = fly || walking || fingers.size || waiting.length || rings.length || hop;
     if (!shown) return;                                  // 盤面が出ていない間は止める（出たときに resize で再開）
     if (!calm || busy || dirty) raf = requestAnimationFrame(frame);
     if (!busy && !dirty && now - last < (cam.z < FAR ? 90 : 45)) return;                 // 何も動かしていないときは、旗や印のためにゆっくり描く
@@ -142,10 +143,11 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
   function draw() {
     aim(); light(); const now = stageOf(fly ? fly.to.z : cam.z, stages()); if (now !== stage) onStage(stage = now); near.visible = cam.z >= FAR; far.visible = !near.visible; props.visible = near.visible;   // 引いて見るときは、地形・路線・駅だけにする
    
-    const beat = calm ? 0.5 : (Math.sin(clock * 4) + 1) / 2, k = grown();
+    const beat = calm ? 0.5 : (Math.sin(clock * 4) + 1) / 2, k = grown(), t0 = performance.now();
+    if (hop && t0 > hop.t0 + hop.ms) { hop = null; dirty = true; }
     spinners.forEach((m, i) => { m.rotation.z = -clock * 0.28 + i; });
     tokens.forEach((t, i) => {
-      const s = t.scale * k * 0.96; t.group.position.set(t.x, t.y, t.z); t.group.scale.setScalar(s); t.group.rotation.y = t.yaw;
+      const s = t.scale * k * 0.96; t.group.position.set(t.x, t.y + (hop?.i === i ? hopAt((t0 - hop.t0) / hop.ms, calm) * k : 0), t.z); t.group.scale.setScalar(s); t.group.rotation.y = t.yaw;
       t.pest.visible = !!t.curse; if (t.curse) { t.pest.material = pestMats[t.curse].m; const q = PEST_SIZE[t.curse] * k * Math.max(0.8, t.scale); t.pest.scale.setScalar(q); t.pest.position.set(t.x + 0.52 * k, t.y + (0.6 + beat * 0.12) * k, t.z + 0.1 * k); t.pest.rotation.y = t.curse === 'storm' && !calm ? clock * 7 : 0.25 - beat * 0.4; }
     });
     flag.visible = halo.visible = goal >= 0;
@@ -156,6 +158,10 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
     }
     for (const n of nexts) { const [dx, dy] = STEP[n.dir], b = 0.05 + beat * 0.13, f = 1 + (k - 1) * 0.9; n.mesh.position.set(n.x + dx * b * f, 0.3 + beat * 0.05, n.z + dy * b * f); n.mesh.scale.setScalar(f * 1.05); }
     if (ends) ends.position.y = 0.05 + beat * 0.07;
+    rings = rings.filter((o) => {
+      const t = (t0 - o.t0) / o.ms, on = tokens[o.i]; if (t >= 1 || !on) { o.mesh.removeFromParent(); o.mesh.material.dispose(); dirty = true; return false; }
+      const { r, a } = ringAt(t, calm); o.mesh.position.set(on.x, on.y + 0.12, on.z); o.mesh.scale.setScalar(r * k); o.mesh.material.opacity = a; return true;
+    });
     renderer.render(scene, camera); write();
   }
 
@@ -185,6 +191,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
       const small = cam.z > stages()[3] * 0.8, rank = (s) => (s.id === goal ? 0 : pinned.has(s.id) ? 1 : GUIDE.includes(s.id) ? 2 : labels[s.id].big ? 3 : 4);
       for (const s of BOARD.filter((q) => !q.halt && (small || labels[q.id].big || pinned.has(q.id) || q.id === goal)).sort((a, b) => rank(a) - rank(b) || a.id - b.id)) { const l = labels[s.id], q = project(l.x, 0.12, l.y / KY)[2]; put(s.id, l, Math.min(20, Math.max(11, l.size * q))); }
     } else for (const id of [goal, ...GUIDE]) if (id >= 0) { if (id !== goal && !used.pins) { used.pins = true; for (const { x, y, r } of heads) used.push([x - r, y - r * 1.9, x + r, y + r * 0.8]); } const n = [...BOARD[id].name].length; put(id, { ...labels[id], size: 12, w: n * 12 + 10, h: 18, big: true }, 12, true); }
+    for (const id of blocks) { const s = BOARD[id], [x, y, q] = project(s.x, 0.5, s.y); noEntry(ctx, x, y, Math.max(9, 0.4 * q * k)); }
     for (const { t, x, y: y0, r: r0 } of heads.sort((a, b) => lead(a.t) - lead(b.t) || a.y - b.y)) { const r = r0 * (lead(t) ? 1.25 : 1), y = y0 - (lead(t) && !walking ? 3 + Math.abs(Math.sin(clock * 3)) * 5 : 0); ctx.beginPath(); ctx.moveTo(x - r * 0.42, y - r * 0.2); ctx.lineTo(x, y + r * 0.62); ctx.lineTo(x + r * 0.42, y - r * 0.2); ctx.fillStyle = t.color; ctx.fill(); ctx.beginPath(); ctx.arc(x, y - r * 0.75, r, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = r * 0.3; ctx.strokeStyle = t.color; ctx.stroke(); ctx.fillStyle = INK; ctx.font = `800 ${r * 1.15}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t.letter, x, y - r * 0.68); }
     if (goal >= 0) {
       const s = BOARD[goal], [x, y] = project(s.x, 0.2, s.y), bottom = size.h - pad, m = 26;
@@ -247,6 +254,12 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
     },
     place(i, id) { seat(tokens[i], id, 0, 1); front = i; wake(); },
     setGoal(id) { goal = id; wake(); },
+    setBlocks(ids) { if (blocks.join() !== ids.join()) { blocks = ids; wake(); } },
+    // 効果を受けた人の駒に、広がる輪を出す
+    ping(list, color, ms = 1500) {
+      for (const i of list) { const mesh = new T.Mesh(ringGeo, new T.MeshBasicMaterial({ color, transparent: true, depthTest: false, depthWrite: false })); mesh.renderOrder = 5; scene.add(mesh); rings.push({ i, mesh, t0: performance.now(), ms }); } wake();
+    },
+    cheer(i, ms = 1500) { hop = { i, t0: performance.now(), ms }; wake(); },
     setOwners(colorAt) { const now = BOARD.map((s) => colorAt(s.id) || ''); if (now.some((x, i) => x !== (owners[i] || ''))) { owners = now; dress(); wake(); } },
     // 止まれる駅の印、歩いてきた道、次に進める向きの矢印
     setMarks({ stops = [], path = null, ways = [] } = {}) {

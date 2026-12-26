@@ -4,7 +4,7 @@ import { BOARD, LINES, TRACKS, headingOf, wayOf } from './map.js';
 import { OBJECTS } from './land.js';
 import { TRAIN, sprites } from './art.js';
 import { FORM_COLOR, PEST } from './icons.js';
-import { GO, GOAL, INK, MARK, MINUS, PLUS, ROOF, WATER, lineColor, nextStage, quiet, stageOf, stageSizes } from './look.js';
+import { GO, GOAL, INK, MARK, MINUS, PLUS, ROOF, WATER, lineColor, nextStage, quiet, stageOf, stageSizes, hopAt, noEntry, ringAt } from './look.js';
 import { COLS, GUIDE, KY, ROWS, at, crossings, decks, labels, wet } from './layout.js';
 
 const FONT = '"M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Yu Gothic UI", sans-serif', FAR = 15;   // FAR: これより引くと、地形・路線・駅だけの簡単な表示にする
@@ -138,7 +138,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
     ctx.drawImage(layer, (area.x - v.x) * k, (area.y - v.y) * k, area.w * k, area.h * k);
     ctx.setTransform(k, 0, 0, k, -v.x * k, -v.y * k);
     overlay(ctx, v);
-    if ((nexts.length || goal >= 0) && !calm) paint2();
+    if (rings.length || hop) paint(); else if ((nexts.length || goal >= 0) && !calm) paint2();
   }
   // 点滅する印のために、ゆっくり描き直す
   let slow = 0; const paint2 = () => { if (!slow) slow = setTimeout(() => { slow = 0; if (!document.hidden && canvas.offsetParent) paint(); }, nexts.length ? 50 : 110); };
@@ -190,7 +190,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
   document.fonts?.ready.then(() => { fresh = false; paint(); });
 
   // ── 駒と印
-  let tokens = [], front = 0, goal = -1, ends = [], trail = null, nexts = [];
+  let tokens = [], front = 0, goal = -1, ends = [], trail = null, nexts = [], blocks = [], rings = [], hop = null;   // rings: 効果を受けた駒の輪 hop: はねている駒
   const slot = (i, n) => (n < 2 ? [0, 0] : [[-0.34, -0.12], [0.34, -0.12], [-0.34, 0.24], [0.34, 0.24]][i]);
   function overlay(c, v) {
     const beat = calm ? 0.5 : (Math.sin(performance.now() / 260) + 1) / 2, k = Math.max(1, 15 / cam.z);   // 引いて見たときも駒と印は小さくしすぎない
@@ -222,9 +222,12 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
         name(s.id, big, l.x + (side ? Math.sign(l.x - s.x) * l.w * more / 2 : 0), l.y + (side ? 0 : Math.sign(l.y - s.y * KY) * l.h * more / 2));
       }
     } else for (const id of [goal, ...GUIDE]) if (id >= 0) { if (id !== goal && !used.pins) { used.pins = true; for (const t of tokens) used.push([t.x - 0.6 * k, t.y - 1.2 * k, t.x + 0.6 * k, t.y + 0.2 * k]); } const [x, y] = pos(id); name(id, { w: ([...BOARD[id].name].length * 12 + 10) * q, h: 18 * q, size: 12 * q, big: true }, x, y + 16 * q); }
+    for (const id of blocks) { const [x, y] = pos(id); noEntry(c, x, y - 0.3, 0.42 * k); }
+    const t0 = performance.now(); if (hop && t0 > hop.t0 + hop.ms) hop = null;
+    rings = rings.filter((o) => { const t = (t0 - o.t0) / o.ms, on = tokens[o.i]; if (t >= 1 || !on) return false; const { r, a } = ringAt(t, calm); c.globalAlpha = a; c.beginPath(); c.ellipse(on.x, on.y - 0.2, r * k, r * k * 0.8, 0, 0, 7); c.lineWidth = 0.17 * k; c.strokeStyle = o.color; c.stroke(); c.globalAlpha = 1; return true; });
     tokens.map((_, i) => i).sort((a, b) => (a === front) - (b === front) || tokens[a].y - tokens[b].y).forEach((i) => {
       const t = tokens[i], pic = pictures.get('train' + i), kk = k * 1.02;
-      c.save(); c.translate(t.x, t.y - 0.12); c.scale(kk, kk);
+      c.save(); c.translate(t.x, t.y - 0.12 - (hop?.i === i ? hopAt((t0 - hop.t0) / hop.ms, calm) * k : 0)); c.scale(kk, kk);
       if (pic?.img) { if (t.flip) { c.save(); c.scale(-1, 1); } c.drawImage(pic.img, -0.68, -0.72, 1.36, 1); if (t.flip) c.restore(); }
       c.beginPath(); c.arc(0, -0.86, 0.27, 0, 7); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 0.08; c.strokeStyle = t.color; c.stroke();
       c.fillStyle = INK; c.font = `800 0.34px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t.letter, 0, -0.84);
@@ -259,6 +262,10 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
     },
     place(i, id) { const [x, y] = pos(id); tokens[i].x = x; tokens[i].y = y; front = i; paint(); },
     setGoal(id) { goal = id; paint(); },
+    setBlocks(ids) { if (blocks.join() !== ids.join()) { blocks = ids; paint(); } },
+    // 効果を受けた人の駒に、広がる輪を出す
+    ping(list, color, ms = 1500) { for (const i of list) rings.push({ i, color, t0: performance.now(), ms }); paint(); },
+    cheer(i, ms = 1500) { hop = { i, t0: performance.now(), ms }; paint(); },
     setOwners(colorAt) { const now = BOARD.map((s) => colorAt(s.id) || ''); if (now.some((x, i) => x !== (owners[i] || ''))) { owners = now; fresh = false; } paint(); },
     // 止まれる駅の印、歩いてきた道、次に進める向きの矢印
     setMarks({ stops = [], path = null, ways = [] } = {}) {
