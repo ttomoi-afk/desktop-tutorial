@@ -10,7 +10,8 @@ import { BOARD, CITY_IDS, DEEDS, deedsAt, distancesFrom, idOf, regionOf } from '
 export { CARDS };
 
 // ルールや盤面を変えて、途中の部屋と計算が合わなくなるときは必ず上げる
-export const VERSION = 6;
+export const VERSION = 7;
+export const OLDEST = 6;                              // この番号の対戦までは、始めたときのルールのまま続けられる（newGame の v）
 
 export const RULES = {
   startCash: 10000,
@@ -67,6 +68,7 @@ const pick = (s, list) => list[Math.floor(rand(s) * list.length)];
 
 // ── 状態を読むだけの関数
 export const deedsOf = (s, p) => DEEDS.filter((d) => s.owner[d.id] === p);
+export const isFarm = (s, id) => s.v >= 7 && DEEDS[id].type === '農';   // 畑や果樹園など。貧乏神にも借金にも取られない
 export const isMonopoly = (s, at) => { const o = s.owner[deedsAt[at][0]]; return o >= 0 && deedsAt[at].every((id) => s.owner[id] === o); };
 export const assetsOf = (s, p) => s.players[p].cash + deedsOf(s, p).reduce((a, d) => a + d.price, 0);
 export const hasAlly = (s, p, who) => s.wild.some((w) => w.by === p && w.who === who);
@@ -148,9 +150,9 @@ function walked(s, p, path) {
 export function pathTo(st) { const path = []; for (let x = st; x; x = x.prev) path.unshift(x.at); return path; }
 
 // ── 新しいゲーム  players: [{ name, color, cpu: 0(人)|1|2|3 }]
-export function newGame({ seed, years, players }) {
+export function newGame({ seed, years, players, v = VERSION }) {
   const s = {
-    v: VERSION, rng: seed | 0, years, year: 1, month: 4, turn: 0, count: 0,
+    v, rng: seed | 0, years, year: 1, month: 4, turn: 0, count: 0,
     step: 'act', used: false, steps: 0, stock: [],
     players: players.map((p) => ({ name: p.name, color: p.color, cpu: p.cpu || 0, at: RULES.startAt, cash: RULES.startCash, cards: [], pace: null, sale: 0, rest: 0, sealed: 0, safe: 0, goals: 0, haunted: 0, used: 0 })),   // goals から後ろは、エンディングの表彰に使う回数
     owner: Array(DEEDS.length).fill(-1), goal: -1, pest: null, aim: -1, blocks: [], history: [], wild: [],   // history: 決算ごとの総資産
@@ -238,10 +240,10 @@ function land(s, ev) {
 // 貧乏神の悪さ。姿ごとの [悪さ, 出やすさ, いま起こせるか] から1つ選ぶ
 function mischief(s, ev) {
   const p = s.turn, me = s.players[p], pest = s.pest, form = pest.form, scale = RULES.yearScale(s.year);
-  const mine = deedsOf(s, p).map((d) => d.id), others = s.players.map((_, i) => i).filter((i) => i !== p), room = me.cards.length < RULES.handMax;
+  const mine = deedsOf(s, p).map((d) => d.id).filter((id) => !isFarm(s, id)), others = s.players.map((_, i) => i).filter((i) => i !== p), room = me.cards.length < RULES.handMax;
   const say = (what, more) => ev.push({ k: 'pest', p, form, what, ...more });
   const lose = (amount) => { const a = Math.round(amount * scale / 100) * 100; me.cash -= a; return a; };
-  const near = distancesFrom(me.at), blown = DEEDS.filter((d) => s.owner[d.id] >= 0 && near[d.at] <= RULES.stormReach).map((d) => d.id);
+  const near = distancesFrom(me.at), blown = DEEDS.filter((d) => s.owner[d.id] >= 0 && !isFarm(s, d.id) && near[d.at] <= RULES.stormReach).map((d) => d.id);
   const fancy = DEEDS.filter((d) => s.owner[d.id] < 0 && d.price <= 3000).map((d) => d.id);
   const menu = {
     normal: [['cash', 24, 1], ['sell', 13, mine.length], ['card', 12, me.cards.length], ['peddle', 12, room], ['deed', 6, fancy.length], ['lazy', 10, !me.pace], ['back', 10, 1], ['sneeze', 6, others.length], ['none', 7, 1]],
@@ -290,7 +292,7 @@ function endTurn(s, ev) {
   if (bills) { const amount = Math.round(bills * RULES.bill * RULES.yearScale(s.year)); me.cash -= amount; ev.push({ k: 'bill', p, count: bills, amount }); }
   if (me.cash < 0) {
     const ids = [];
-    for (const d of deedsOf(s, p).sort((a, b) => a.price - b.price || a.id - b.id)) {
+    for (const d of deedsOf(s, p).filter((x) => !isFarm(s, x.id)).sort((a, b) => a.price - b.price || a.id - b.id)) {
       if (me.cash >= 0) break;
       s.owner[d.id] = -1; me.cash += Math.round(d.price * RULES.sellRate); ids.push(d.id);
     }

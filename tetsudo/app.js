@@ -2,7 +2,7 @@
 import { h, btn, picture, still, yen } from './dom.js';
 import { chart, ending } from './ending.js';
 import { BOARD, DEEDS, LINES, TRACKS, deedsAt, distancesFrom, headingOf, regionOf, stationAhead } from './map.js';
-import { ALLIES, CARDS, FORMS, RULES, VERSION, act, assetsOf, blockedAt, choices, costOf, cpuAction, deedsOf, destinations, escorts, goalDistance, grabCost, grabbable, humans, incomeOf, isMonopoly, newGame, offers, pathTo, ranking, targetable, whyNot } from './engine.js';
+import { ALLIES, CARDS, FORMS, OLDEST, RULES, VERSION, act, assetsOf, blockedAt, choices, costOf, cpuAction, deedsOf, destinations, escorts, goalDistance, grabCost, grabbable, humans, incomeOf, isFarm, isMonopoly, newGame, offers, pathTo, ranking, targetable, whyNot } from './engine.js';
 import { KINDS } from './cards.js';
 import { ALLY, FLAG, FORM_COLOR, PEST, glyph } from './icons.js';
 import { GO, GOAL, INK, STAGES } from './look.js';
@@ -22,6 +22,7 @@ const CPU_NAMES = ['たこ助', 'くし丸', 'こな姫', 'とら吉'];
 const LEVEL = ['', '弱い', '普通', '強い'];
 const kindName = (id) => `${KIND[BOARD[id].kind]}の${BOARD[id].halt ? 'マス' : '駅'}`;
 const KIND = { city: '物件', plus: 'プラス', minus: 'マイナス', card: 'カード', shop: 'カード売り場' };
+const playable = (v) => v >= OLDEST && v <= VERSION;   // この画面で続けられる対戦か
 const YEARS = { 1: '15分ほど', 3: '45分ほど', 5: '1時間15分ほど', 10: '2時間半ほど', 20: '5時間ほど' };
 const kindDot = (k) => h('span', { className: `kind ${k}` });
 
@@ -66,7 +67,7 @@ if (invite) {
   $('invited').hidden = false; $('invited').textContent = `部屋 ${invite} に招待されています`;
   $('online-new').hidden = true; $('accept').hidden = false;
 }
-$('resume').hidden = store.get('local')?.v !== VERSION;
+$('resume').hidden = !playable(store.get('local')?.v);
 
 const WHY = {
   denied: 'オンライン対戦の準備がまだ終わっていません。Firebase のルールに「rail」の設定を追加してください（手順は tetsudo/README.md）。',
@@ -85,14 +86,14 @@ $('join').addEventListener('submit', async (e) => {
   await enter(code, how === 'new');
 });
 $('solo').addEventListener('click', soloSetup);
-$('resume').addEventListener('click', () => { const v = store.get('local'); if (v?.v === VERSION) openGame('local', v.start, v.log, true); });
+$('resume').addEventListener('click', () => { const v = store.get('local'); if (playable(v?.v)) openGame('local', v.start, v.log, true); });
 $('help').addEventListener('click', showHelp);
 
 function goHome() {
   room?.close(); room = null; snap = null; game = null; satOnce = false; closeSheet();
   store.set('last', null); history.replaceState(null, '', location.pathname + (new URLSearchParams(location.search).has('emu') ? '?emu' : ''));
   $('online-new').hidden = false; $('accept').hidden = true; $('invited').hidden = true; $('home-error').textContent = '';
-  $('resume').hidden = store.get('local')?.v !== VERSION;
+  $('resume').hidden = !playable(store.get('local')?.v);
   show('home');
 }
 
@@ -116,7 +117,7 @@ function onChange(v) {
   if (!room) return;
   snap = v;
   if (connected && !v.online.has(cid)) room.hello();   // 同じ端末の別タブを閉じたときなどに消えた印を戻す
-  if (v.info.v !== VERSION) return sheet(h('h2', {}, 'ゲームが新しくなりました'), h('p', {}, '参加者全員がページを再読み込みし、新しい部屋を作ってください。'), btn('再読み込み', () => location.reload(), 'main'));
+  if (!playable(v.info.v)) return sheet(h('h2', {}, 'ゲームが新しくなりました'), h('p', {}, '参加者全員がページを再読み込みし、新しい部屋を作ってください。'), btn('再読み込み', () => location.reload(), 'main'));
   if (v.info.status === 'lobby') { if (game) { game = null; closeSheet(); } return lobby(); }
   const id = `${room.code}:${v.info.game}`;
   const same = game?.id === id && game.start.seed === v.info.start.seed && game.log.slice(0, game.applied).every((a, i) => v.log[i] && v.log[i].x === a.x && v.log[i].t === a.t);
@@ -161,7 +162,7 @@ function lobby() {
   $('start').onclick = async () => {
     $('start').disabled = true;
     const players = snap.seats.map((x, i) => x && { name: x.name, color: COLORS[i], cpu: x.cpu || 0, cid: x.cid || '' }).filter(Boolean);
-    try { await room.start({ seed: rand32(), years: snap.info.years, players }); } catch (e) { fail(why(e)); }
+    try { await room.start({ v: snap.info.v, seed: rand32(), years: snap.info.years, players }); } catch (e) { fail(why(e)); }
   };
   $('leave').textContent = '部屋を出る';
   $('leave').onclick = () => { if (mine >= 0) room.setSeat(mine, null); goHome(); };
@@ -193,7 +194,7 @@ function soloSetup() {
   draw(); show('lobby');
   $('start').onclick = () => {
     const players = set.seats.map((x, i) => !x.off && { name: x.name.trim() || `${i + 1}人目`, color: COLORS[i], cpu: x.cpu }).filter(Boolean);
-    const start = { seed: rand32(), years: set.years, players };
+    const start = { v: VERSION, seed: rand32(), years: set.years, players };
     store.set('local', { v: VERSION, start, log: [] });
     openGame('local', start, []);
   };
@@ -202,7 +203,7 @@ function soloSetup() {
 
 // ═══ 対戦
 async function openGame(id, start, log) {
-  game = { id, start, log, applied: 0, s: newGame(start), feed: [], local: id === 'local' };
+  game = { id, start, log, applied: 0, s: newGame({ v: OLDEST, ...start }), feed: [], local: id === 'local' };
   trail = null; stepping = false; sending = false; busy = false;
   closeSheet(); show('game');
   const g = game;
@@ -259,7 +260,7 @@ async function pump(quiet = false) {
 async function send(a) {
   if (!game || busy || sending) return;
   a = { p: game.s.turn, ...a, x: rand32() };
-  if (game.local) { game.log.push(a); store.set('local', { v: VERSION, start: game.start, log: game.log }); return pump(); }
+  if (game.local) { game.log.push(a); store.set('local', { v: game.s.v, start: game.start, log: game.log }); return pump(); }
   sending = true; render();
   try { await room.append(snap.info.game, game.log.length, a); } catch (e) { fail(why(e)); }
   sending = false;
@@ -267,6 +268,7 @@ async function send(a) {
 }
 
 const nameOf = (p) => game.s.players[p].name;
+const farmTag = (id) => isFarm(game.s, id) && [' ', h('span', { className: 'farm' }, 'なくならない')];   // 畑などの物件の印
 const deedNames = (ids) => ids.map((i) => DEEDS[i].title).join('、');
 const cardNames = (list) => list.map((c) => `「${CARDS[c].name}」`).join('');
 const STATUS = (q) => [q.rest && `あと${q.rest}回休み`, q.pace && ({ 0: `あと${q.pace.left}回は1マスしか進めない`, 2: '次のサイコロは1か2だけ', 3: '次のサイコロは1〜3だけ' }[q.pace.max]), q.sealed && `あと${q.sealed}回の番はカードを使えない`,
@@ -321,7 +323,7 @@ function words(e) {
       storm: `${boss}が近くの物件を吹き飛ばした。${e.ids && deedNames(e.ids)}（${e.hit?.map(nameOf).join('、')}）が空き物件に`, calm: `${boss}のまわりには、吹き飛ばす物件がなかった`,
       guard: `${n}はお守りで${boss}の悪さを防いだ`, chased: `${e.who && ALLIES[e.who].name}が${boss}を追い払った。${n}は無事`, none: `${boss}は昼寝をしている`,
     }[e.what], ['guard', 'chased', 'find'].includes(e.what) ? 'good' : e.what === 'none' || e.what === 'calm' ? '' : 'bad'];
-    case 'debt': return [`${n}は借金の穴埋めに${e.ids.length ? `${deedNames(e.ids)}を売った` : '売る物件がない'}${e.left ? `。残りの借金は${yen(-e.left)}` : ''}`, 'bad'];
+    case 'debt': return [`${n}は借金の穴埋めに${e.ids.length ? `${deedNames(e.ids)}を売った` : '売れる物件がない'}${e.left ? `。残りの借金は${yen(-e.left)}` : ''}`, 'bad'];
     case 'buy': return [`${n}は${deedNames(e.ids)}を買った（${yen(e.cost)}）${e.monopoly ? `。${BOARD[DEEDS[e.ids[0]].at].name}を独占！` : ''}`, e.monopoly ? 'big' : ''];
     case 'shopBuy': return [`${n}は「${CARDS[e.card].name}」を買った`, ''];
     case 'shopSell': return [`${n}は「${CARDS[e.card].name}」を売った`, ''];
@@ -592,7 +594,7 @@ function cityPanel(put, s, p, me) {
   const goods = h('div', { className: 'goods' }, ids.map((id) => {
     const d = DEEDS[id], owner = s.owner[id];
     const box = h('input', { type: 'checkbox', disabled: owner >= 0, on: { change: (e) => { if (e.target.checked) picked.add(id); else picked.delete(id); sum(); } } });
-    return h('label', { className: `good${owner >= 0 ? ' off' : ''}` }, box, h('b', {}, d.title), h('span', { className: 'price' }, yen(d.price)),
+    return h('label', { className: `good${owner >= 0 ? ' off' : ''}` }, box, h('b', {}, d.title, farmTag(id)), h('span', { className: 'price' }, yen(d.price)),
       h('small', {}, owner >= 0 ? `${nameOf(owner)}の物件` : `収益率${d.rate}%・決算で${yen(Math.round(d.price * d.rate / 100))}`));
   }));
   function sum() {
@@ -677,20 +679,20 @@ function onStation(id) {
     h('p', {}, kindDot(st.kind), `${kindName(id)}・目的地まで${distancesFrom(s.goal)[id]}マス・${nameOf(mine)}から${distancesFrom(id)[s.players[mine].at]}マス`),
     blockedAt(s, id) >= 0 && h('p', {}, h('b', {}, '通行止め'), `：${nameOf(blockedAt(s, id))}の次の番まで、ほかの人は通れません`),
     s.wild.filter((w) => w.at === id).map(denNote),
-    deedsAt[id] && h('div', { className: 'goods' }, deedsAt[id].map((d) => h('div', { className: 'good off' }, h('span', { className: 'dot', style: { '--c': s.owner[d] >= 0 ? s.players[s.owner[d]].color : '#fff', border: '1px solid #999' } }), h('b', {}, DEEDS[d].title), h('span', { className: 'price' }, yen(DEEDS[d].price)), h('small', {}, `収益率${DEEDS[d].rate}%${s.owner[d] >= 0 ? `・${nameOf(s.owner[d])}の物件` : '・持ち主なし'}`)))),
+    deedsAt[id] && h('div', { className: 'goods' }, deedsAt[id].map((d) => h('div', { className: 'good off' }, h('span', { className: 'dot', style: { '--c': s.owner[d] >= 0 ? s.players[s.owner[d]].color : '#fff', border: '1px solid #999' } }), h('b', {}, DEEDS[d].title, farmTag(d)), h('span', { className: 'price' }, yen(DEEDS[d].price)), h('small', {}, `収益率${DEEDS[d].rate}%${s.owner[d] >= 0 ? `・${nameOf(s.owner[d])}の物件` : '・持ち主なし'}`)))),
     btn('閉じる', closeSheet));
 }
 // 総資産・収益・物件は、自分の分だけいつでも見られる。ほかの人の分は、決算で発表されるときだけ
 const own = (i) => { const mine = mySeats(); return game.s.step === 'over' || (mine.includes(i) && (mine.length < 2 || i === game.s.turn)); };
 function playerSheet(i) {
-  const { s } = game, p = s.players[i], mine = own(i), deeds = mine ? deedsOf(s, i) : [], places = [...new Set(deeds.map((d) => d.at))], allies = alliesOf(i);
+  const { s } = game, p = s.players[i], mine = own(i), deeds = mine ? deedsOf(s, i) : [], farms = deeds.filter((d) => isFarm(s, d.id)).length, places = [...new Set(deeds.map((d) => d.at))], allies = alliesOf(i);
   sheet(h('h2', {}, p.name), s.pest?.on === i && h('p', { className: 'haunt' }, pestPic(s.pest.form), h('span', {}, h('b', {}, `${FORMS[s.pest.form].name}が付いています`), s.pest.form === 'normal' ? '' : `もとに戻るまで、あと${s.pest.left}回`)),
     h('p', {}, `所持金 ${yen(p.cash)}`, mine && [h('br'), `総資産 ${yen(assetsOf(s, i))}`, h('br'), `次の決算の収益 ${yen(incomeOf(s, i))}`], h('br'), `いる駅 ${BOARD[p.at].name}（目的地まで${goalDistance(s, i)}マス）`),
     !mine && h('p', { className: 'note' }, '総資産・収益・物件の数は、3月の決算で発表されます。'),
     h('h3', {}, `カード ${p.cards.length}枚`), mine ? h('p', {}, p.cards.map((c) => CARDS[c].name).join('、') || 'なし') : h('p', { className: 'note' }, '中身は本人だけが見られます'),
     STATUS(p).length > 0 && [h('h3', {}, 'いまの状態'), h('p', {}, STATUS(p).join('／'))],
     allies.length > 0 && [h('h3', {}, '味方のモンスター'), allies.map((w) => h('p', { className: 'haunt' }, allyPic(w.who), h('span', {}, h('b', {}, ALLIES[w.who].name), ALLIES[w.who].text)))].flat(),
-    mine && [h('h3', {}, `物件 ${deeds.length}件`), deeds.length ? h('ul', {}, places.map((at) => h('li', {}, h('b', {}, BOARD[at].name + (isMonopoly(s, at) ? '（独占）' : '')), `：${deeds.filter((d) => d.at === at).map((d) => d.title).join('、')}`))) : h('p', {}, 'なし')],
+    mine && [h('h3', {}, `物件 ${deeds.length}件`), deeds.length ? h('ul', {}, places.map((at) => h('li', {}, h('b', {}, BOARD[at].name + (isMonopoly(s, at) ? '（独占）' : '')), `：${deeds.filter((d) => d.at === at).map((d) => d.title).join('、')}`))) : h('p', {}, 'なし'), farms > 0 && h('p', { className: 'note' }, `うち畑などの${farms}件は、貧乏神にも借金にも取られません。`)],
     h('div', { className: 'btns' }, btn('いる駅を見る', () => { closeSheet(); board.focus(p.at); }), btn('閉じる', closeSheet)));
 }
 function useSheet(c) {
@@ -742,7 +744,7 @@ const finale = () => { const { s } = game, best = ranking(s)[0]; return ending($
 function showHelp() {
   sheet(h('h2', {}, '遊び方'),
     h('ul', {}, ['サイコロは上を向いた面が出た目です。その数だけ、矢印かマスを押して1マスずつ進みます。乗り換えは自由で、止まる前なら「1マスもどる」でやり直せます。', '出た目はちょうど使い切ります。突き当たりで折り返すことはできないので、マスが余る行き止まりの向きには進めません。', '盤面は「−」と「＋」で、全体・広域・周辺・標準・拡大の5段階に切り替わります。まん中を押すと段階を選べます。「盤面を広く」を押すと操作の欄が小さくなります。', '音楽と効果音は「その他」で別々に切れます。スマホがマナーモードだと鳴らないことがあります。', 'パソコンでは矢印キーで進み、Backspace でもどれます。',
-      '目的地に一番乗りすると到着金がもらえ、次の目的地が決まります。名前の欄の赤い旗の数字は、それぞれの目的地までのマス数です。', '駅と駅の間が長い所には、駅ではないマスもあり、ここも1マスと数えます。', '物件の駅（駅舎のあるマス）に止まると物件を買えます。毎年3月の決算で収益が入り、1駅の物件を全部持つと収益が2倍になります。',
+      '目的地に一番乗りすると到着金がもらえ、次の目的地が決まります。名前の欄の赤い旗の数字は、それぞれの目的地までのマス数です。', '駅と駅の間が長い所には、駅ではないマスもあり、ここも1マスと数えます。', '物件の駅（駅舎のあるマス）に止まると物件を買えます。毎年3月の決算で収益が入り、1駅の物件を全部持つと収益が2倍になります。', '畑・果樹園・農園の物件（「なくならない」の印）は、貧乏神にも、マイナスなどの借金にも取られません。',
       '灰色の点線は、渡し船・バス・徒歩で行ける道です。線路と同じように1マスずつ進めます。', 'ほかの人の総資産・収益・物件の数は、毎年3月の決算のときだけ発表されます。', '最後の決算で、所持金と物件の合計がいちばん多い人の勝ちです。長さは1年から20年まで選べます。'].map((t) => h('li', {}, t))),
     h('h3', {}, 'マスの種類'), h('ul', {}, [['plus', 'お金がもらえる。夏は2倍、冬は半分'], ['minus', 'お金を失う。夏は半分、冬は2倍'], ['card', 'カードを1枚もらえる'], ['shop', 'カードを売り買いできる'], ['city', '物件を買える。目的地にもなる']].map(([k, t]) => h('li', {}, kindDot(k), h('b', {}, KIND[k]), `：${t}`))),
     h('h3', {}, 'カード'), h('p', {}, `はじめは0枚。カードのマスに止まるか、カード売り場で買って集めます。手札は${RULES.handMax}枚まで。1回の番に1枚使えます。「進む」カードはサイコロの代わりに、それ以外は使ったあとにサイコロを振れます。毎月のように使って、目的地へ急ぐのが勝つコツです。`), btn('カード図鑑を見る', showCards),

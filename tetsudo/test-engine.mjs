@@ -2,7 +2,7 @@
 // 依存なし。失敗があれば終了コード1。
 import { BOARD, CITY_IDS, DEEDS, HALTS, LINES, STATIONS, TRACKS, LINK, deedsAt, distancesFrom, headingOf, idOf, regionOf, stationAhead, wayOf } from './map.js';
 import { GROUND, OBJECTS } from './land.js';
-import { ALLIES, choices, CARDS, FORMS, RULES, act, assetsOf, costOf, cpuAction, destinations, escorts, grabCost, hasAlly, humans, incomeOf, isMonopoly, newGame, nextSteps, offers, pathTo, whyNot } from './engine.js';
+import { ALLIES, choices, CARDS, FORMS, RULES, act, assetsOf, costOf, cpuAction, destinations, escorts, grabCost, hasAlly, humans, incomeOf, isFarm, isMonopoly, newGame, nextSteps, offers, pathTo, whyNot } from './engine.js';
 import { KINDS } from './cards.js';
 
 let ok = 0, ng = 0;
@@ -210,6 +210,24 @@ eq('中央線と阪神が九条で乗り換え', BOARD[at('九条')].lines.map((
   eq('変身中の悪さ', [seen.chibi, seen.big, seen.storm].map((x) => [...x].sort()), [['find', 'pocket'], ['bills', 'deeds', 'dice', 'hand'], ['storm']]);
   eq('3つの姿に変身する', [...forms].sort(), ['big', 'chibi', 'storm']);
 }
+// ── 畑などの物件
+{
+  const farms = DEEDS.filter((d) => d.type === '農'), others = DEEDS.filter((d) => d.type !== '農');
+  yes('農の物件は、畑・果樹園・農園だけ', farms.length === 30 && farms.every((d) => /畑|園|農家|飼育場/.test(d.title)));
+  // 貧乏神の付いた人の番を、姿ごとに何度も終わらせて、なくなった物件を数える
+  const lost = (v, form) => { const gone = { farm: 0, other: 0 }; for (let seed = 1; seed <= 300; seed++) {
+    const s = newGame({ seed, years: 3, v, players: [0, 0].map((cpu, i) => ({ name: 'P' + i, color: '#000', cpu })) }); s.wild = []; s.players[0].at = at('富田林'); s.players[0].cash = 1e6;
+    const held = [...farms.filter((d) => regionOf[d.at] === regionOf[at('富田林')]), ...others.filter((d) => regionOf[d.at] === regionOf[at('富田林')]).slice(0, 5)]; held.forEach((d) => { s.owner[d.id] = 0; });
+    s.pest = { on: 0, age: 0, form, left: 3 }; s.step = 'city'; act(s, { t: 'end', p: 0 }); held.forEach((d) => { if (s.owner[d.id] !== 0) gone[d.type === '農' ? 'farm' : 'other']++; }); } return gone; };
+  for (const form of ['normal', 'big', 'storm']) { const now = lost(7, form), before = lost(6, form); yes(`${FORMS[form].name}: 畑はなくならず、ほかの物件はなくなる`, now.farm === 0 && now.other > 0); yes(`${FORMS[form].name}: 前の版で始めた対戦は、前のルールのまま`, before.farm > 0); }
+  const owe = (v, ids) => { const s = newGame({ seed: 1, years: 1, v, players: [0, 0].map((cpu, i) => ({ name: 'P' + i, color: '#000', cpu })) }); s.wild = []; ids.forEach((id) => { s.owner[id] = 0; }); s.players[0].cash = -500; s.players[0].at = at('なんば'); s.step = 'city'; const ev = act(s, { t: 'end', p: 0 }); return [ids.map((id) => s.owner[id]), s.players[0].cash, ev.find((e) => e.k === 'debt')?.left]; };
+  const farm = farms.find((d) => d.price === 6000).id, shop = others.find((d) => d.price === 8000).id;
+  eq('借金では、安い畑を残して、ほかの物件を売る', owe(7, [farm, shop]), [[0, -1], 5900, 0]);
+  eq('畑しかなければ、畑は残り、借金も残る', owe(7, [farm]), [[0], -500, -500]);
+  eq('前の版で始めた対戦では、畑も売る', owe(6, [farm]), [[-1], 4300, 0]);
+  const s = game(); yes('新しい対戦は新しいルール', isFarm(s, farm) && !isFarm(s, shop) && !isFarm({ ...s, v: 6 }, farm));
+}
+
 // ── 物件・決算・借金
 {
   const s = game(); s.players[0].at = at('高井田'); s.step = 'city'; s.players[0].cash = 200000; s.players[0].sale = 50;
