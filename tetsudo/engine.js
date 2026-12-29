@@ -714,9 +714,9 @@ function leave(s, ev, more = false) {                // more: まだ買ってい
   if (!can(raisable(s, p)) && !(c >= 0 && COMPANIES[c].price <= me.cash) && !(more && can(deedsAt[me.at].filter((id) => s.owner[id] < 0)))) endTurn(s, ev);
   return ev;
 }
-// ほかの人の会社の線路をサイコロで進んだときの運賃。どれか1つでも自分の会社か、だれのものでもない会社が通る区間はただ
-function payTolls(s, ev, p, path) {
-  if (hasAlly(s, p, 'namazu')) return;
+// ほかの人の会社の線路をサイコロで進んだときの運賃 [[席, 金額]…]。どれか1つでも自分の会社か、だれのものでもない会社が通る区間はただ
+export function tollsOf(s, p, path) {
+  if (hasAlly(s, p, 'namazu')) return [];
   const due = {};
   for (let i = 1; i < path.length; i++) {
     const list = companiesBetween(path[i - 1], path[i]);
@@ -724,7 +724,10 @@ function payTolls(s, ev, p, path) {
     const c = list.reduce((a, b) => (s.rails[b].fare < s.rails[a].fare ? b : a)), by = s.rails[c].by;
     due[by] = (due[by] || 0) + RULES.rail.toll * RULES.rail.fares[s.rails[c].fare] * RULES.yearScale(s.year);
   }
-  const to = Object.entries(due).map(([q, v]) => [Number(q), Math.round(v)]);
+  return Object.entries(due).map(([q, v]) => [Number(q), Math.round(v)]);
+}
+function payTolls(s, ev, p, path) {
+  const to = tollsOf(s, p, path);
   if (!to.length) return;
   for (const [q, v] of to) { s.players[p].cash -= v; s.players[q].cash += v; }
   ev.push({ k: 'toll', p, to, amount: sum(to.map((x) => x[1])) });

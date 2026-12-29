@@ -88,7 +88,7 @@ h1 { font-size: clamp(40px, 12vw, 60px); -webkit-text-stroke: 9px var(--back); p
 #map { grid-area: 3 / 1 / 6 / 2; position: relative; background: var(--back); }
 #board { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
 .signs { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-#panel { grid-area: 5 / 1; z-index: 2; background: #fff; border-radius: 18px 18px 0 0; box-shadow: 0 -2px 14px rgb(38 43 49 / .14); padding: 12px 14px max(12px, env(safe-area-inset-bottom)); max-height: 48dvh; overflow: auto; display: grid; gap: 10px; }
+#panel { grid-area: 5 / 1; z-index: 2; background: #fff; border-radius: 18px 18px 0 0; box-shadow: 0 -2px 14px rgb(38 43 49 / .14); padding: 12px 14px max(12px, env(safe-area-inset-bottom)); max-height: 48dvh; overflow: auto; display: grid; grid-auto-rows: max-content; gap: 10px; }
 #tools { grid-area: 4 / 1; z-index: 2; position: relative; display: flex; gap: 6px; padding: 8px 10px; }
 #tools > button { flex: 1 1 auto; padding: 4px 6px; font-size: 14px; white-space: nowrap; }
 #tools > button, #zoom, #stages { border: 0; border-radius: 12px; background: #fff; box-shadow: 0 1px 6px rgb(38 43 49 / .22); }
@@ -302,3 +302,20 @@ dialog::backdrop { background: rgb(38 43 49 / .5); }
 .table { overflow-x: auto; } .chart table { border-collapse: collapse; font-size: 13px; white-space: nowrap; } .chart :is(th, td) { padding: 4px 10px 4px 0; text-align: right; } .chart summary { font-size: 13px; cursor: pointer; min-height: 32px; }
 .awards { display: grid; gap: 8px; } .awards p { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 10px; } .awards small { grid-column: 1 / -1; color: var(--soft); font-size: 13px; } .awards p > span { display: flex; flex-wrap: wrap; gap: 2px 12px; } .awards b { font-size: 17px; }
 @media (prefers-reduced-motion: reduce) { #ending :is(.land, .car, .page), #drift .news { animation: none; } #ending .scene { transition: none; } }
+
+/* ── 増資・鉄道会社・できごと */
+.lift { display: inline-block; padding: 0 7px; border-radius: 99px; background: var(--ink); color: #fff; font-size: 12px; line-height: 1.7; font-weight: 800; white-space: nowrap; vertical-align: 1px; }
+.firm { display: grid; gap: 10px; padding: 12px; border: 1.5px solid var(--line); border-radius: 14px; }
+.firm-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; text-align: left; line-height: 1.35; }
+.firm-head small, .firm small { display: block; font-weight: 500; font-size: 13px; color: var(--soft); } .firm-head .price { white-space: nowrap; } .firm-head .chip { font-size: 14px; }
+.badge { border-bottom: 5px solid var(--c); border-radius: 9px; }
+.badge .medal { border-radius: 9px 9px 0 0; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; } .facts span { display: inline-flex; align-items: center; gap: 6px; }
+.meter { width: 84px; height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; } .meter i { display: block; height: 100%; border-radius: 5px; background: var(--ink); }
+.seg.three { grid-template-columns: repeat(3, 1fr); }
+.firms { display: grid; gap: 8px; } .firms button { padding: 8px 10px; } .firms > .firm-head { padding: 6px 0; border-top: 1px solid var(--line); }
+.since { display: inline-block; margin-right: 8px; padding: 0 8px; border: 1.5px solid var(--edge); border-radius: 99px; font-weight: 800; color: var(--ink); }
+.played.event .by { border-top-color: var(--ink); } .played.event .aim { display: grid; gap: 4px; justify-content: stretch; } .played.event .aim > span { display: flex; justify-content: space-between; gap: 10px; }
+#sheet-body details { border-top: 1px solid var(--line); padding-top: 8px; } #sheet-body summary { cursor: pointer; font-weight: 800; padding: 4px 0; } #sheet-body details ul { margin-top: 6px; }
+.firm > button { min-height: 44px; font-size: 16px; }
+.foot > button, .firm > button { word-break: auto-phrase; }

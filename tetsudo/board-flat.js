@@ -3,8 +3,8 @@
 import { BOARD, LINES, LINK, TRACKS, headingOf, wayOf } from './map.js';
 import { OBJECTS } from './land.js';
 import { TRAIN, sprites } from './art.js';
-import { FORM_COLOR, PEST } from './icons.js';
-import { GO, GOAL, INK, MARK, MINUS, PLUS, ROOF, allyMark, face, lineColor, nextStage, quiet, stageOf, stageSizes, hopAt, noEntry, ringAt, USUAL } from './look.js';
+import { FORM_COLOR, pestArt } from './icons.js';
+import { GO, GOAL, INK, MARK, MINUS, PLUS, ROOF, allyMark, face, lineColor, nextStage, quiet, stageOf, stageSizes, hopAt, noEntry, officeMark, ringAt, USUAL } from './look.js';
 import { lookOf } from './seasons.js';
 import { COLS, GUIDE, KY, ROWS, at, crossings, decks, labels, wet } from './layout.js';
 
@@ -28,7 +28,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
     img.src = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w * 100}" height="${h * 100}" viewBox="${x0} ${y0} ${w * 100} ${h * 100}">${svg}</svg>`)}`;
   };
   const loadMonth = () => { const own = new Set(Object.values(look)); for (const [k, s] of Object.entries(sprites(month))) load(k, s.svg.replace(/#[0-9a-f]{6}/g, (v) => (own.has(v) ? v : quiet(v))), s.w + 0.1, s.h / 100 + 0.1, -5, -5); };
-  for (const [f, c] of Object.entries(FORM_COLOR)) load('pest-' + f, PEST.replaceAll('var(--pest)', c), 1, 1);
+  for (const f of Object.keys(FORM_COLOR)) load('pest-' + f, pestArt(f), 1, 1.08, 0, -8);
   function stamp(c, key, x, y, z, flip) {                // x, y は絵の左下
     const pic = pictures.get(key); if (!pic?.img) return;
     const zz = Math.round(z * dpr); if (stock.z !== zz) stock = { z: zz, map: new Map() };
@@ -184,7 +184,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
     if (dragged > 6) return;
     const [x, y] = toMap(e.clientX, e.clientY), reach = Math.max(0.35, 14 / cam.z);
     const arrow = nexts.map((n) => ({ id: n.id, d: Math.hypot(n.x - x, n.y - y) })).sort((a, b) => a.d - b.d)[0];
-    if (arrow && arrow.d < Math.max(0.55, 20 / cam.z)) return onStation(arrow.id);
+    if (arrow && arrow.d < Math.max(0.55, 20 / cam.z)) return onStation(arrow.id, true);
     let best = null;
     for (const s of BOARD) { const d = Math.hypot(Math.max(0, Math.abs(s.x - x) - s.w - 0.45), Math.max(0, Math.abs(s.y * KY - y) - (s.h + 0.5) * KY)); if (d < reach && (!best || d < best.d)) best = { d, id: s.id }; }
     if (best) onStation(best.id);
@@ -193,7 +193,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
   document.fonts?.ready.then(() => { fresh = false; paint(); });
 
   // ── 駒と印
-  let tokens = [], front = 0, goal = -1, ends = [], trail = null, nexts = [], blocks = [], rings = [], hop = null, allies = [];   // rings: 効果を受けた駒の輪 hop: はねている駒
+  let tokens = [], front = 0, goal = -1, ends = [], trail = null, nexts = [], blocks = [], rings = [], hop = null, allies = [], offices = [];   // rings: 効果を受けた駒の輪 hop: はねている駒
   const slot = (i, n) => (n < 2 ? [0, 0] : [[-0.34, -0.12], [0.34, -0.12], [-0.34, 0.24], [0.34, 0.24]][i]);
   function overlay(c, v) {
     const beat = calm ? 0.5 : (Math.sin(performance.now() / 260) + 1) / 2, k = Math.max(1, 15 / cam.z);   // 引いて見たときも駒と印は小さくしすぎない
@@ -226,6 +226,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
       }
     } else for (const id of [goal, ...GUIDE]) if (id >= 0) { if (id !== goal && !used.pins) { used.pins = true; for (const t of tokens) used.push([t.x - 0.6 * k, t.y - 1.2 * k, t.x + 0.6 * k, t.y + 0.2 * k]); } const [x, y] = pos(id); name(id, { w: ([...BOARD[id].name].length * 12 + 10) * q, h: 18 * q, size: 12 * q, big: true }, x, y + 16 * q); }
     for (const w of allies) { const s = BOARD[w.at]; allyMark(c, face(w.who, paint), s.x + s.w + 0.5, (s.y - s.h - 0.75) * KY, Math.min(26 * q, Math.max(11 * q, 0.36)), w.color); }
+    if (cam.z >= FAR) for (const o of offices) { const s = BOARD[o.at]; officeMark(c, s.x - s.w - 0.5, (s.y + (o.at === goal ? s.h + 0.75 : -s.h - 0.75)) * KY, Math.min(20 * q, Math.max(9 * q, 0.27)), o.color); }
     for (const id of blocks) { const [x, y] = pos(id); noEntry(c, x, y - 0.3, 0.42 * k); }
     const t0 = performance.now(); if (hop && t0 > hop.t0 + hop.ms) hop = null;
     rings = rings.filter((o) => { const t = (t0 - o.t0) / o.ms, on = tokens[o.i]; if (t >= 1 || !on) return false; const { r, a } = ringAt(t, calm); c.globalAlpha = a; c.beginPath(); c.ellipse(on.x, on.y - 0.2, r * k, r * k * 0.8, 0, 0, 7); c.lineWidth = 0.17 * k; c.strokeStyle = o.color; c.stroke(); c.globalAlpha = 1; return true; });
@@ -235,7 +236,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
       if (pic?.img) { if (t.flip) { c.save(); c.scale(-1, 1); } c.drawImage(pic.img, -0.68, -0.72, 1.36, 1); if (t.flip) c.restore(); }
       c.beginPath(); c.arc(0, -0.86, 0.27, 0, 7); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 0.08; c.strokeStyle = t.color; c.stroke();
       c.fillStyle = INK; c.font = `800 0.34px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t.letter, 0, -0.84);
-      if (t.pest) { const q = pictures.get(t.pest); if (q?.img) { const w = { 'pest-chibi': 0.72, 'pest-big': 1.35 }[t.pest] || 1; c.drawImage(q.img, 0.28, -0.3 - w - beat * 0.06, w, w); } }
+      if (t.pest) { const q = pictures.get(t.pest); if (q?.img) { const w = { 'pest-chibi': 0.72, 'pest-big': 1.35, 'pest-king': 1.55 }[t.pest] || 1; c.drawImage(q.img, 0.28, -0.3 - w * 1.08 - beat * 0.06, w, w * 1.08); } }
       c.restore();
     });
     // 目的地が画面の外にあるときは、端に方向を出す
@@ -267,6 +268,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
     place(i, id) { const [x, y] = pos(id); tokens[i].x = x; tokens[i].y = y; front = i; paint(); },
     setGoal(id) { goal = id; paint(); },
     setAllies(list) { allies = list; paint(); },
+    setOffices(list) { offices = list; paint(); },       // 鉄道会社の本社 [{ at, color: 持ち主の色か '' }]
     setBlocks(ids) { if (blocks.join() !== ids.join()) { blocks = ids; paint(); } },
     // 効果を受けた人の駒に、広がる輪を出す
     ping(list, color, ms = 1500) { for (const i of list) rings.push({ i, color, t0: performance.now(), ms }); paint(); },
@@ -304,7 +306,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
       }
     },
     setPad(px) { if (pad !== px) { pad = px; paint(); } },
-    focus(id, z = usual(), ms) { flyTo(...pos(id), z, ms); },
+    focus(id, z = usual(), ms) { flyTo(...pos(id), z ?? target().z, ms); },
     // 拡大の段階。i: 0（全体）〜4（拡大）。全体から寄るときは、手番の駒のまわりを見せる
     setStage(i) {
       const sizes = stages(), whole = stageOf(target().z, sizes) < 2 && i >= 2, to = (whole && tokens[front]) || target(); if (sizes[i] >= FAR) base = sizes[i]; if (i !== stage) onStage(stage = i);
