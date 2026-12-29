@@ -1,6 +1,7 @@
 // simulate.mjs — コンピューター同士の自動対戦。`node tetsudo/simulate.mjs [試合数]`
 // 金額や妨害の強さがゲームとして成り立つかを、本番と同じ engine.js で確かめる。
-import { newGame, act, cpuAction, assetsOf } from './engine.js';
+import { newGame, act, assetsOf, railsOf, deedsOf } from './engine.js';
+import { cpuAction } from './cpu.js';
 
 function play(seed, years, cpus) {
   const s = newGame({ seed: seed * 7919, years, players: cpus.map((cpu, i) => ({ name: `P${i}`, color: '#000', cpu })) });
