@@ -38,9 +38,9 @@ export function allyMark(c, img, x, y, r, color) {
 }
 
 // ── 拡大の段階
-export const STAGES = ['全体', '広域', '周辺', '標準', '拡大'];
+export const STAGES = ['全体', '府県', '広域', '周辺', '標準', '拡大'], USUAL = 4;   // USUAL: 駅へ寄るときの段階
 // 各段階での1マスの画素数。fit は盤の全体が収まる大きさ
-export function stageSizes(fit, narrow) { const base = Math.max(narrow ? 36 : 46, fit * 3.2), mid = base * 0.55; return [fit, Math.sqrt(fit * mid), mid, base, base * 1.75]; }
+export function stageSizes(fit, narrow) { const base = Math.max(narrow ? 36 : 46, fit * 3.2), mid = base * 0.55; return [fit, fit * (mid / fit) ** (1 / 3), fit * (mid / fit) ** (2 / 3), mid, base, base * 1.75]; }
 export const stageOf = (z, sizes) => sizes.reduce((best, v, i) => (Math.abs(Math.log(z / v)) < Math.abs(Math.log(z / sizes[best])) ? i : best), 0);
 // いまの段階から、dir の向き（1: 拡大, -1: 縮小）に1段進んだ段階
 export const nextStage = (z, sizes, dir) => Math.min(sizes.length - 1, Math.max(0, stageOf(z, sizes) + dir));

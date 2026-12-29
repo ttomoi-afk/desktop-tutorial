@@ -4,7 +4,7 @@ import { BOARD, LINES, LINK, TRACKS, headingOf, wayOf } from './map.js';
 import { OBJECTS } from './land.js';
 import { TRAIN, sprites } from './art.js';
 import { FORM_COLOR, PEST } from './icons.js';
-import { GO, GOAL, INK, MARK, MINUS, PLUS, ROOF, allyMark, face, lineColor, nextStage, quiet, stageOf, stageSizes, hopAt, noEntry, ringAt } from './look.js';
+import { GO, GOAL, INK, MARK, MINUS, PLUS, ROOF, allyMark, face, lineColor, nextStage, quiet, stageOf, stageSizes, hopAt, noEntry, ringAt, USUAL } from './look.js';
 import { lookOf } from './seasons.js';
 import { COLS, GUIDE, KY, ROWS, at, crossings, decks, labels, wet } from './layout.js';
 
@@ -123,8 +123,8 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
   const paint = () => { if (!queued) queued = requestAnimationFrame(() => { queued = 0; draw(); }); };
   const stages = () => stageSizes(fitZoom(), size.w < 700);
   let base = 0, stage = -1, goingTo = null;              // base: 駅へ寄るときの大きさ（選んだ段階を保つ） goingTo: 動いている先
-  const usual = () => base || stages()[3], target = () => (goingTo || cam);
-  function clamp() { cam.z = Math.min(Math.max(90, stages()[4]), Math.max(fitZoom() * 0.9, cam.z)); cam.x = Math.min(COLS - 2, Math.max(1, cam.x)); cam.y = Math.min(ROWS * KY - 1, Math.max(1, cam.y)); }
+  const usual = () => base || stages()[USUAL], target = () => (goingTo || cam);
+  function clamp() { cam.z = Math.min(Math.max(90, stages().at(-1)), Math.max(fitZoom() * 0.9, cam.z)); cam.x = Math.min(COLS - 2, Math.max(1, cam.x)); cam.y = Math.min(ROWS * KY - 1, Math.max(1, cam.y)); }
   function draw() {
     const now = stageOf(target().z, stages()); if (now !== stage) onStage(stage = now);
     const v = view(), inside = area && v.x >= area.x && v.y >= area.y && v.x + v.w <= area.x + area.w && v.y + v.h <= area.y + area.h;
@@ -135,7 +135,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
     const k = cam.z * dpr, R = 9;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true;
     if (moving && !inside) {
-      if (roughFor !== `${month}/${drawn}/${owners}`) { roughFor = `${month}/${drawn}/${owners}`; drawLayer(-R, -R, COLS + R * 2, ROWS * KY + R * 2, 7, rough, rx); }
+      if (roughFor !== `${month}/${drawn}/${owners}`) { roughFor = `${month}/${drawn}/${owners}`; drawLayer(-R, -R, COLS + R * 2, ROWS * KY + R * 2, 4, rough, rx); }
       ctx.fillStyle = look.grassA; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.drawImage(rough, (-R - v.x) * k, (-R - v.y) * k, (COLS + R * 2) * k, (ROWS * KY + R * 2) * k);
     }
     ctx.drawImage(layer, (area.x - v.x) * k, (area.y - v.y) * k, area.w * k, area.h * k);
@@ -219,7 +219,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
     const used = [], q = 1 / cam.z, pinned = new Set(nexts.map((n) => n.id));
     const name = (id, l, x, y) => { const b = [x - l.w / 2, y - l.h / 2, x + l.w / 2, y + l.h / 2]; if (b[2] < v.x || b[0] > v.x + v.w || b[3] < v.y || b[1] > v.y + v.h || used.some((o) => b[0] < o[2] - q * 3 && b[2] > o[0] + q * 3 && b[1] < o[3] - q * 3 && b[3] > o[1] + q * 3)) return; used.push(b); plate(c, { ...l, x, y }, BOARD[id].name); };
     if (cam.z >= FAR) {
-      const all = cam.z > stages()[3] * 0.8, rank = (s) => (s.id === goal ? 0 : pinned.has(s.id) ? 1 : GUIDE.includes(s.id) ? 2 : labels[s.id].big ? 3 : 4);
+      const all = cam.z > stages()[USUAL] * 0.8, rank = (s) => (s.id === goal ? 0 : pinned.has(s.id) ? 1 : GUIDE.includes(s.id) ? 2 : labels[s.id].big ? 3 : 4);
       for (const s of BOARD.filter((s) => !s.halt && s.x > v.x - 6 && s.x < v.x + v.w + 6 && s.y * KY > v.y - 3 && s.y * KY < v.y + v.h + 3 && (all || labels[s.id].big || pinned.has(s.id) || s.id === goal)).sort((a, b) => rank(a) - rank(b) || a.id - b.id)) {
         const l = labels[s.id], r = Math.min(20 * q, Math.max(11 * q, l.size)) / l.size, big = { ...l, w: l.w * r, h: l.h * r, size: l.size * r }, more = Math.max(0, r - 1), side = Math.abs(l.x - s.x) > s.w + 0.5;
         name(s.id, big, l.x + (side ? Math.sign(l.x - s.x) * l.w * more / 2 : 0), l.y + (side ? 0 : Math.sign(l.y - s.y * KY) * l.h * more / 2));
@@ -307,7 +307,7 @@ export function createBoard(canvas, { onStation, onStage = () => {} }) {
     focus(id, z = usual(), ms) { flyTo(...pos(id), z, ms); },
     // 拡大の段階。i: 0（全体）〜4（拡大）。全体から寄るときは、手番の駒のまわりを見せる
     setStage(i) {
-      const sizes = stages(), whole = stageOf(target().z, sizes) === 0, to = (whole && tokens[front]) || target(); if (sizes[i] >= FAR) base = sizes[i]; if (i !== stage) onStage(stage = i);
+      const sizes = stages(), whole = stageOf(target().z, sizes) < 2 && i >= 2, to = (whole && tokens[front]) || target(); if (sizes[i] >= FAR) base = sizes[i]; if (i !== stage) onStage(stage = i);
       if (i === 0) flyTo(COLS / 2, ROWS * KY / 2, sizes[0]); else flyTo(to.x, to.y, sizes[i], 350);
     },
     zoom(dir) { this.setStage(nextStage(target().z, stages(), dir)); },
