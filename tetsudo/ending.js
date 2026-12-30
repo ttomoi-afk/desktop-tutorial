@@ -1,5 +1,5 @@
 // ending.js — 最後の決算のあとのエンディングと、総資産のうつりかわりのグラフ。
-// 全員の列車が四季の大阪を走り抜け、旅の表彰、優勝の発表と続く。押すと次へ進み、「とばす」で終わる。
+// 全員の列車が四季の関西を走り抜け、旅の表彰、優勝の発表と続く。押すと次へ進み、「とばす」で終わる。
 import { TRAIN, sprites } from './art.js';
 import { STATIONS } from './map.js';
 import { ALLY } from './icons.js';
@@ -29,7 +29,7 @@ export function ending(box, { years, players, allies, awards, best, total, chip,
       () => ['spring', 4200, h('p', {}, `${years}年の旅が、終わりました`), h('b', {}, 'おつかれさまでした'), h('p', {}, `${STATIONS.length}駅をめぐった、${players.length}人の旅でした`)],
       ...awards.map((a, i) => () => [names[(i + 1) % 4], 3400, h('p', {}, a.title), h('div', { className: 'who' }, a.who.map(chip)), h('b', { className: 'num' }, a.value)]),
       () => ['winter', 2200, h('p', {}, 'そして、'), h('b', {}, 'いちばんの資産家は…')],
-      () => { sound('over'); if (!still()) { cheer(box, players[best].color); setTimeout(() => page === pages.length - 1 && cheer(box, players[best].color), 1500); } return ['spring', 7000, h('p', {}, '優勝'), h('b', { className: 'champ', style: { '--c': players[best].color } }, players[best].name), h('b', { className: 'num' }, yen(total)), h('p', {}, 'また、大阪のどこかの駅で。')]; },
+      () => { sound('over'); if (!still()) { cheer(box, players[best].color); setTimeout(() => page === pages.length - 1 && cheer(box, players[best].color), 1500); } return ['spring', 7000, h('p', {}, '優勝'), h('b', { className: 'champ', style: { '--c': players[best].color } }, players[best].name), h('b', { className: 'num' }, yen(total)), h('p', {}, 'また、関西のどこかの駅で。')]; },
     ];
     const close = () => { clearTimeout(timer); removeEventListener('keydown', key); box.hidden = true; box.replaceChildren(); page = -1; done(); };
     const turn = () => {
@@ -48,8 +48,8 @@ export function ending(box, { years, players, allies, awards, best, total, chip,
 export function chart(history, players) {
   const W = 340, H = 190, L = 48, R = 72, T = 14, B = 24, n = history.length, top = Math.max(1, ...history.flat()), low = Math.min(0, ...history.flat());
   const unit = 10 ** Math.floor(Math.log10((top - low) / 3)), step = [1, 2, 5, 10].map((k) => k * unit).find((v) => (top - low) / v <= 4), max = Math.ceil(top / step) * step, min = Math.floor(low / step) * step;
-  const X = (i) => L + (W - L - R) * i / (n - 1), Y = (v) => T + (H - T - B) * (1 - (v - min) / (max - min)), text = (v) => (v < 0 ? '−' : '') + (Math.abs(v) >= 10000 ? `${(Math.abs(v) / 10000).toLocaleString()}億` : v ? `${(Math.abs(v) / 1000).toLocaleString()}千万` : '0');
-  const short = (v) => `${v < 0 ? '−' : ''}${(Math.abs(v) / 10000).toFixed(1)}億`;   // 表は4人分が並ぶように、0.1億円までの短い書き方にする
+  const X = (i) => L + (W - L - R) * i / (n - 1), Y = (v) => T + (H - T - B) * (1 - (v - min) / (max - min)), text = (v) => (v < 0 ? '−' : '') + (Math.abs(v) >= 10000 ? (Math.abs(v) >= 1e8 ? `${(Math.abs(v) / 1e8).toLocaleString()}兆` : `${(Math.abs(v) / 10000).toLocaleString()}億`) : v ? `${(Math.abs(v) / 1000).toLocaleString()}千万` : '0');
+  const short = (v) => `${v < 0 ? '−' : ''}${Math.abs(v) >= 1e8 ? `${(Math.abs(v) / 1e8).toFixed(2)}兆` : Math.abs(v) >= 1e6 ? `${Math.round(Math.abs(v) / 10000).toLocaleString()}億` : `${(Math.abs(v) / 10000).toFixed(1)}億`}`;   // 表は4人分が並ぶように、短い書き方にする
   const lines = Array.from({ length: Math.round((max - min) / step) + 1 }, (_, i) => min + i * step), years = [...new Set([0, ...(n > 6 ? [Math.round((n - 1) / 2)] : Array.from({ length: n }, (_, i) => i)), n - 1])];
   const ends = players.map((q, i) => ({ i, y: Y(history[n - 1][i]) })).sort((a, b) => a.y - b.y); ends.forEach((e, k) => { if (k) e.y = Math.max(e.y, ends[k - 1].y + 15); }); const over = ends.at(-1).y - (H - B + 4); if (over > 0) for (let k = ends.length - 1, y = H - B + 4; k >= 0; k--, y -= 15) ends[k].y = Math.min(ends[k].y, y);
   const svg = picture('plot', lines.map((v) => `<path d="M${L} ${Y(v)}H${W - R}" stroke="${v ? '#e3e7ea' : '#aeb6bd'}"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${text(v)}</text>`).join('') + years.map((i) => `<text x="${X(i)}" y="${H - 6}" text-anchor="middle">${i + 1}年</text>`).join('')

@@ -79,7 +79,7 @@ function rim(m, x, y) {
 
 const spot = new Uint8Array(NX * NY);                    // 1: 駅のマス 2: 名所のマス（手前に高い建物を置かない）
 for (const s of BOARD) for (let v = -s.h; v <= s.h; v++) for (let u = -s.w; u <= s.w; u++) spot[cell(s.x + u, s.y + v)] = 1;
-OBJECTS.forEach((line, y) => [...line].forEach((c, x) => { if ('ATUWPVOLRQdSrcHGKoelvgmqnx'.includes(c)) for (let u = 0; u < (WIDE[c] || 1); u++) spot[cell(x + u, y)] = 2; }));
+OBJECTS.forEach((line, y) => [...line].forEach((c, x) => { if ('ATUWPVOLRQdSrcHGKoelvgmqnxYIEZa1'.includes(c)) for (let u = 0; u < (WIDE[c] || 1); u++) spot[cell(x + u, y)] = 2; }));
 
 // ── 飾り。遠くから見るときに省く小物（small）と、いつも見せる物（big）に分ける
 export const wheels = [];
@@ -89,13 +89,13 @@ function thing(small, big, x, y) {
   if ((c === ' ' || c === 'N' || c === 'M') && !flat[cell(x, y)] && middle(x, y) > 0.3 && n < 0.42) c = n2 < 0.62 ? 'p' : n2 < 0.85 ? 't' : 's';   // 山には木を足す
   if (c === ' ' || c === 'N' || c === 'M') return;
   const behind = inside(x, y - 1) ? spot[cell(x, y - 1)] : 0; if (behind === 2 && 'kBCDhijtp'.includes(c)) c = 'b'; else if (behind === 1 && 'BCD'.includes(c)) c = 'k'; else if ('CD'.includes(c) && used[cell(x, y - 1)]) c = 'B';
-  const h = 'wuz'.includes(c) ? SEA - 0.05 : middle(x, y);
+  const h = 'wuzJ'.includes(c) ? SEA - 0.05 : middle(x, y);
   if ('tspb'.includes(c)) { if (inside(x, y)) small.stamp(MODELS[c], { x: x + (n - 0.5) * 0.3, y: h - 0.03, z: y + (n2 - 0.5) * 0.3, ry: n * 6.28, s: (0.86 + n2 * 0.3) * (behind ? 0.78 : 1) }, row); return; }
   if ('hij'.includes(c)) { small.stamp(MODELS[c], { x: x + (n - 0.5) * 0.1, z: y + (n2 - 0.5) * 0.08, ry: n < 0.72 ? 0 : n < 0.86 ? 0.3 : -0.3, s: 1.02 }, row); return; }
   if ('fy'.includes(c)) { small.stamp(MODELS[c], { x, z: y }, row & 1); return; }
   if ('kBCD'.includes(c)) { const kinds = MODELS[c]; big.stamp(kinds[Math.floor(n2 * 997) % kinds.length], { x, z: y, s: 1.06, sy: (0.84 + n * 0.3) * (behind ? 0.68 : used[cell(x, y - 1)] ? 0.86 : 1) }, row); return; }
   if (c === 'W') { big.stamp(WHEEL_BASE, { x: x + 0.5, z: y }); return; }
-  const z = c === 'O' ? y - 0.5 : y; if (MODELS[c]) big.stamp(MODELS[c], { x: x + ((WIDE[c] || 1) - 1) / 2, y: 'wuz'.includes(c) ? h : 0, z, ry: 'uz'.includes(c) ? (n - 0.5) * 1.6 : 0, s: { U: 0.86, T: 1.05, c: 1.02 }[c] || 1 });
+  const z = c === 'O' ? y - 0.5 : y; if (MODELS[c]) big.stamp(MODELS[c], { x: x + ((WIDE[c] || 1) - 1) / 2, y: 'wuzJ'.includes(c) ? h : 0, z, ry: 'uzJ'.includes(c) ? (n - 0.5) * 1.6 : 0, s: { U: 0.86, T: 1.05, c: 1.02 }[c] || 1 });
 }
 
 // ── 線路。角を丸めた道のりと、立体交差で持ち上がる高さ
@@ -164,13 +164,16 @@ for (const s of BOARD) { const k = chunkOf(s.x, s.y); stopsIn.set(k, [...(stopsI
 
 export const CHUNKS = [];
 for (let j = 0; j * CHUNK < NY; j++) for (let i = 0; i * CHUNK < NX; i++) CHUNKS.push({ i, j, key: `${i},${j}`, x: X0 + (i + 0.5) * CHUNK, y: Y0 + (j + 0.5) * CHUNK });
-// 区画ひとつ分の立体。land: 地面 / near: 近くで見る線路と駅 / small: 小物 / big: 建物と名所
-export function buildChunk({ i, j, key }) {
-  const land = new Mold(6000), near = new Mold(20000), small = new Mold(20000), big = new Mold(12000);
-  for (let y = Y0 + j * CHUNK; y < Math.min(Y1 + 1, Y0 + (j + 1) * CHUNK); y++) for (let x = X0 + i * CHUNK; x < Math.min(X1 + 1, X0 + (i + 1) * CHUNK); x++) { ground(land, x, y); if (x === X0 || y === Y0 || x === X1 || y === Y1) rim(land, x, y); thing(small, big, x, y); }
+const eachCell = ({ i, j }, f) => { for (let y = Y0 + j * CHUNK; y < Math.min(Y1 + 1, Y0 + (j + 1) * CHUNK); y++) for (let x = X0 + i * CHUNK; x < Math.min(X1 + 1, X0 + (i + 1) * CHUNK); x++) f(x, y); };
+// 区画ひとつ分の地面
+export function buildLand(q) { const land = new Mold(6000); eachCell(q, (x, y) => { ground(land, x, y); if (x === X0 || y === Y0 || x === X1 || y === Y1) rim(land, x, y); }); return land; }
+// 区画ひとつ分の、近くで見るときだけ出す立体。near: 線路と駅 / small: 小物 / big: 建物と名所
+export function buildChunk(q) {
+  const { key } = q, near = new Mold(20000), small = new Mold(20000), big = new Mold(12000);
+  eachCell(q, (x, y) => thing(small, big, x, y));
   for (const t of railsIn.get(key) || []) rails(near, t, false);
   for (const s of stopsIn.get(key) || []) { near.stamp(deckOf(s), { x: s.x, z: s.y }); if (s.kind === 'city') near.stamp(STATION, stationAt(s)); }
-  return { land, near, small, big };
+  return { near, small, big };
 }
 export function buildFarRails() { const m = new Mold(20000); for (const t of TRACKS) rails(m, t, true); return m; }
 

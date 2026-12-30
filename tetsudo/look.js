@@ -37,10 +37,16 @@ export function allyMark(c, img, x, y, r, color) {
   c.drawImage(img, x - r * 0.86, y - r * 0.86, r * 1.72, r * 1.72);
 }
 
+// 鉄道会社の本社の印。買われると、持ち主の色になる
+export function officeMark(c, x, y, r, color) {
+  c.beginPath(); c.roundRect(x - r, y - r, r * 2, r * 2, r * 0.45); c.fillStyle = color || '#fff'; c.fill(); c.lineWidth = r * 0.16; c.strokeStyle = color ? '#fff' : INK; c.stroke();
+  c.fillStyle = color ? '#fff' : INK; c.font = `800 ${r * 1.35}px "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('社', x, y + r * 0.08);
+}
+
 // ── 拡大の段階
-export const STAGES = ['全体', '広域', '周辺', '標準', '拡大'];
+export const STAGES = ['全体', '府県', '広域', '周辺', '標準', '拡大'], USUAL = 4;   // USUAL: 駅へ寄るときの段階
 // 各段階での1マスの画素数。fit は盤の全体が収まる大きさ
-export function stageSizes(fit, narrow) { const base = Math.max(narrow ? 36 : 46, fit * 3.2), mid = base * 0.55; return [fit, Math.sqrt(fit * mid), mid, base, base * 1.75]; }
+export function stageSizes(fit, narrow) { const base = Math.max(narrow ? 36 : 46, fit * 3.2), mid = base * 0.55; return [fit, fit * (mid / fit) ** (1 / 3), fit * (mid / fit) ** (2 / 3), mid, base, base * 1.75]; }
 export const stageOf = (z, sizes) => sizes.reduce((best, v, i) => (Math.abs(Math.log(z / v)) < Math.abs(Math.log(z / sizes[best])) ? i : best), 0);
 // いまの段階から、dir の向き（1: 拡大, -1: 縮小）に1段進んだ段階
 export const nextStage = (z, sizes, dir) => Math.min(sizes.length - 1, Math.max(0, stageOf(z, sizes) + dir));

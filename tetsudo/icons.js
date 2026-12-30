@@ -1,4 +1,4 @@
-// icons.js — カードの絵柄（24×24の線画。このゲームのために描いたオリジナル）と、貧乏神の絵。
+// icons.js — カードとできごとの絵柄（24×24の線画。このゲームのために描いたオリジナル）と、貧乏神・モンスターの絵。
 import { CARDS } from './cards.js';
 
 const p = (d, more = '') => `<path d="${d}" ${more}/>`, dot = (x, y, r = 1.6) => `<circle cx="${x}" cy="${y}" r="${r}" fill="currentColor" stroke="none"/>`;
@@ -8,7 +8,7 @@ const dice = (n) => `<rect x="3.5" y="3.5" width="17" height="17" rx="4"/>${t('�
 const flag = p('M6 21V3.5M6 4.5l11 3.4-11 4z');
 
 const ART = {
-  d2: dice(2), d3: dice(3), d4: dice(4), f2: pass(2), f3: pass(3),
+  d2: dice(2), d3: dice(3), d4: dice(4), d6: dice(6), f2: pass(2), f3: pass(3), f4: pass(4),
   pick: '<circle cx="12" cy="12" r="8.6"/><circle cx="12" cy="12" r="4.4"/>' + dot(12, 12),
   warp: p('M3 12.4 21 4l-5.6 16.4-3.6-6.6zM11.8 13.8 21 4'),
   tour: p('M12 3v18M12 4.5h7l2 2.2-2 2.2h-7M12 10.5H5l-2 2.2 2 2.2h7'),
@@ -42,19 +42,54 @@ const ART = {
   safe: p('M3 12a9 9 0 0 1 18 0zM12 3v-1M12 12v7a2 2 0 0 0 4 0'),
   away: p('M3 20c0-8 1-13 5.500-13S14 12 14 20l-2.200-1.800L9.800 20l-2-1.800L5.600 20zM16.500 10H22M19.400 7.200 22.200 10l-2.800 2.800') + dot(7, 11.500, 1) + dot(10.200, 11.500, 1),
   feed: p('M12 4c1.600 0 8.500 11 8.500 13S19 20 12 20s-8.500-1-8.500-3S10.400 4 12 4zM8.500 20v-5h7v5'),
+  pick12: '<circle cx="12" cy="12" r="8.6"/>' + t('12', 12, 16, 10.5),
+  home: p('M3 11.5 12 4l9 7.5M5.5 10v10h13V10') + p('M12 17.5c-3-2-3.6-3.300-3.600-4.300a1.800 1.800 0 0 1 3.600-.5 1.800 1.800 0 0 1 3.600.5c0 1-.6 2.300-3.600 4.300z', solid),
+  bullet: p('M2.500 17.500c0-1 1-2.200 3-3.600C9.500 11 13 9 17 9h4.500v8.500zM9 12.500h4M16.500 12.500h5M2.500 20.500h19'),
+  middle: p('M3 12h18') + dot(3.5, 12, 2) + dot(20.5, 12, 2) + '<circle cx="12" cy="12" r="4" fill="currentColor"/>',
+  scout: '<circle cx="10.500" cy="10.500" r="6.800"/>' + p('M15.600 15.600 21 21') + dot(8.300, 10, 1.200) + dot(12.700, 10, 1.200) + p('M8.500 13.200q2 1.500 4 0'),
+  jam: '<circle cx="12" cy="12" r="8.800"/>' + p('M12 6.500V12l-4 2.500M17 17l5 5M22 17l-5 5'),
+  strike: p('M5 21V4h13l-3 4.500 3 4.500H5M9 8.500h4'),
+  off3: ticket + t('3割引', 12, 15, 5.8), off7: ticket + t('7割引', 12, 15, 5.8),
+  reform: p('M3 12 11 5l8 7M5.500 10.500V20h7M16 21l5.500-5.500M18.500 13.500a3 3 0 0 0 4 4'),
+  present: p('M4 6h16v13H4zM4 7l8 6.500L20 7') + p('M12 2v3'),
+  fes: p('M12 2.500v2.500M7 5h10l1.500 7-1.500 7H7l-1.500-7zM5.500 12h13M9.500 5v14M14.500 5v14M12 19v3'),
+  bonus: p('M4 20V13M9.300 20V9M14.600 20v-9M20 20V5M3 9.500 9 5l5 3 6-5'),
+  double: p('M12 3v18M4 8h16M4 8l-2 6h4.500zM20 8l-2.300 6h4.500zM8 21h8'),
+  railgrab: p('M5 4h9v12H5zM5 10.500h9M7.500 16 6 19.500M11.500 16l1.500 3.500M22.500 11H17M19.500 8l-3 3 3 3') + dot(7.500, 13.300, 1) + dot(11.500, 13.300, 1),
+  insure: p('M12 3 4.500 6v5.500c0 4.500 3 7.800 7.500 9.500 4.500-1.700 7.500-5 7.500-9.500V6zM8.500 13.500 12 10l3.500 3.500M9.800 13v3.500h4.400V13'),
+  snack: '<circle cx="12" cy="12" r="8.600"/>' + dot(9, 9) + dot(14.500, 8.500, 1.300) + dot(15.500, 13.500) + dot(10.500, 15, 1.300) + dot(12, 11.500, 1),
+  bell: p('M12 3.500a6 6 0 0 1 6 6c0 4 1.500 5.500 1.500 7h-15c0-1.500 1.500-3 1.500-7a6 6 0 0 1 6-6zM12 2v1.500') + dot(12, 19.700, 2),
+  manju: p('M3.500 16c0-6 4-9.500 8.500-9.500s8.500 3.500 8.500 9.500c0 1.500-1 2-2.500 2h-12c-1.500 0-2.500-.500-2.500-2zM9.500 11.500q2.500-1.800 5 0'),
+  exile: p('M2.500 19 9 8l4 6.500 2.500-3.500 6 8zM15 6.500c2-3 5-2.500 6.500-1') + dot(6, 5, 1.6),
   bill: p('M5 3h14v18l-2.300-1.800-2.300 1.800-2.400-1.800L9.700 21l-2.300-1.800L5 21z') + t('¥', 12, 12.500, 8) + p('M8.500 15.500h7'),
 };
+// できごとの絵柄
+Object.assign(ART, {
+  'e-fes': ART.fes, 'e-trip': p('M7 7.500h10v12H7zM9.500 7.500V4h5v3.500M10.500 11v5M13.500 11v5M7 21.500v-2M17 21.500v-2'), 'e-crop': p('M12 21V6M12 6c-1-1.500-1-3 0-4 1 1 1 2.500 0 4zM12 11c-3 0-4.500-1.500-4.500-4 3 0 4.500 1.500 4.500 4zM12 11c3 0 4.500-1.500 4.500-4-3 0-4.500 1.500-4.500 4zM12 16c-3 0-4.500-1.500-4.500-4 3 0 4.500 1.500 4.500 4zM12 16c3 0 4.500-1.500 4.500-4-3 0-4.500 1.500-4.500 4z'),
+  'e-catch': p('M2.500 12c3-5 9-6.500 14-1.500l4.500-3.500v10l-4.500-3.500c-5 5-11 3.500-14-1.500z') + dot(7.500, 11, 1.200), 'e-typhoon': p('M12 12m-3 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0M20 5c-4-1.500-14-2-14 7M4 19c4 1.500 14 2 14-7'), 'e-snow': p('M12 2.500v19M3.800 7.200l16.400 9.600M20.200 7.200 3.800 16.800M9.500 4 12 6.500 14.500 4M9.500 20l2.500-2.500 2.500 2.500'),
+  'e-boom': p('M3 17.500 9.500 11l4 4L21 7M15 7h6v6'), 'e-slump': p('M3 6.500 9.500 13l4-4L21 17M15 17h6v-6'), 'e-ticket': ticket + p('M9 10v4M13 10v4'), 'e-sale': p('M4 9.500 12 2l8 7.500V21H4z') + dot(12, 8, 1.300) + t('½', 12, 18, 8),
+  'e-railfes': p('M6 4h12v12H6zM6 10.500h12M8.500 16 6.500 20.500M15.500 16l2 4.500M12 4V1.500') + dot(9, 13.300, 1) + dot(15, 13.300, 1), 'e-aid': p('M12 20.500C5 16 3 12.500 3 9.200A4.600 4.600 0 0 1 12 7.500a4.600 4.600 0 0 1 9 1.700c0 3.300-2 6.800-9 11.300z'),
+  'e-phase': p('M4 20h16M6.500 20V9l5.500-5 5.500 5v11M10 20v-6h4v6'), firm: p('M6 3.500h12v13H6zM6 10.500h12M8.500 16.500 6.500 21M15.500 16.500l2 4.500') + dot(9, 13.500, 1) + dot(15, 13.500, 1),
+});
 export const glyph = (c) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ART[c]}</svg>`;
 if (Object.keys(CARDS).some((c) => !ART[c])) console.warn('絵柄のないカードがあります');
 
-// 貧乏神 — やぶれ笠に、つぎはぎの着物、やぶれうちわの老人（100×100）。着物の色 --pest が姿ごとに変わる
-export const FORM_COLOR = { normal: '#7b6757', chibi: '#2f9a80', big: '#c0143c', storm: '#3472cf' };
-export const PEST = `<path d="M75 71 82 46" stroke="#6d4327" stroke-width="4" stroke-linecap="round" fill="none"/><path d="M84 47C69 45 68 24 84 19c6-2 8 1 8 5l-6 6 9-1c4 8-1 19-11 18z" fill="#f2dca4" stroke="#8a6242" stroke-width="2.500"/>
+// 貧乏神 — やぶれ笠に、つぎはぎの着物、やぶれうちわの老人（100×100）。着物と笠の色、持ち物が姿ごとに変わる
+export const FORM_COLOR = { normal: '#7b6757', chibi: '#2f9a80', big: '#c0143c', storm: '#3472cf', thief: '#3d4650', snooze: '#8d86c6', king: '#5c2a86', fuku: '#e8a400' };
+export const HAT_COLOR = { normal: '#cfa75a', thief: '#5d7f5f', king: '#ffd23f', fuku: '#e0222a' };   // 書いていない姿は、ふつうの笠
+const BODY = `<path d="M75 71 82 46" stroke="#6d4327" stroke-width="4" stroke-linecap="round" fill="none"/><path d="M84 47C69 45 68 24 84 19c6-2 8 1 8 5l-6 6 9-1c4 8-1 19-11 18z" fill="#f2dca4" stroke="#8a6242" stroke-width="2.500"/>
 <path d="M36 56Q50 48 64 56L79 68 74 76 67 73 73 97 66 91 59 97 51 91 43 97 35 91 27 97 33 73 24 78 19 69Z" fill="var(--pest)" stroke="#2b2220" stroke-width="3" stroke-linejoin="round"/>
 <path d="M57 77h10v9H57z" fill="#ffe9b8" stroke="#2b2220" stroke-width="1.500" stroke-dasharray="3 2"/><path d="M33 74Q50 80 67 74" stroke="#e2bf9b" stroke-width="4.500" fill="none"/>
 <ellipse cx="50" cy="42" rx="18" ry="15" fill="#f0d9b5" stroke="#2b2220" stroke-width="3"/><path d="M37 48Q43 53 50 50 57 53 63 48 62 64 50 76 38 64 37 48Z" fill="#fff" stroke="#2b2220" stroke-width="2.500" stroke-linejoin="round"/>
 <path d="M37 37 46 40M63 37 54 40" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M39 43Q42 46 46 43M54 43Q58 46 61 43" stroke="#2b2220" stroke-width="2.800" fill="none" stroke-linecap="round"/><ellipse cx="50" cy="47" rx="3.500" ry="3" fill="#d98a6a"/>
-<path d="M12 34Q34 8 50 5 66 8 88 34L77 31 73 37 66 30Q50 26 34 30L28 36 24 31Z" fill="#cfa75a" stroke="#2b2220" stroke-width="3" stroke-linejoin="round"/><path d="M50 6 42 27M50 6 60 27M36 14 25 29" stroke="#8f6c2f" stroke-width="2" fill="none"/>`;
+<path d="M12 34Q34 8 50 5 66 8 88 34L77 31 73 37 66 30Q50 26 34 30L28 36 24 31Z" fill="var(--hat)" stroke="#2b2220" stroke-width="3" stroke-linejoin="round"/><path d="M50 6 42 27M50 6 60 27M36 14 25 29" stroke="#8f6c2f" stroke-width="2" fill="none"/>`;
+const EXTRA = {
+  thief: '<path d="M33 40Q50 34 67 40L67 47Q58 50 53 46H47Q42 50 33 47Z" fill="#2b2220"/><circle cx="42" cy="43" r="2.600" fill="#fff"/><circle cx="58" cy="43" r="2.600" fill="#fff"/><path d="M4 66Q2 50 16 50 14 46 20 45 28 46 25 51 36 54 32 68 28 78 17 78 6 77 4 66Z" fill="#8fae8c" stroke="#2b2220" stroke-width="3"/>',
+  snooze: '<path d="M4 10H18L4 26H19M24 2H33L24 12H34" stroke="#2b2220" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="62" cy="54" r="6" fill="#bfe3f7" stroke="#2b2220" stroke-width="2"/>',
+  king: '<path d="M32 16 28 -2 41 8 50 -6 59 8 72 -2 68 16Z" fill="#ffd23f" stroke="#2b2220" stroke-width="3" stroke-linejoin="round"/><circle cx="50" cy="8" r="3" fill="#e0222a"/><path d="M38 34 47 40M62 34 53 40" stroke="#2b2220" stroke-width="3.500" stroke-linecap="round"/>',
+  fuku: '<path d="M10 72Q6 58 18 56L20 50 30 51 29 57Q40 62 34 76 30 84 20 83 11 82 10 72Z" fill="#fff" stroke="#2b2220" stroke-width="3"/><circle cx="22" cy="69" r="6" fill="#ffd23f" stroke="#2b2220" stroke-width="2.500"/><circle cx="37" cy="48" r="4" fill="#ff9c9c"/><circle cx="63" cy="48" r="4" fill="#ff9c9c"/>',
+};
+export const pestArt = (form) => BODY.replaceAll('var(--pest)', FORM_COLOR[form]).replaceAll('var(--hat)', HAT_COLOR[form] || HAT_COLOR.normal) + (EXTRA[form] || '');
 // 目的地の旗。参加者の欄で「目的地までのマス数」の印に使う
 export const FLAG = '<svg class="flag" viewBox="0 0 24 24" role="img" aria-label="目的地まであと"><path d="M5 22V2" stroke="#262b31" stroke-width="3" stroke-linecap="round"/><path d="M6 3h16l-4.5 5.5L22 14H6z" fill="#e0222a"/></svg>';
 
@@ -73,4 +108,9 @@ export const ALLY = {
   oni: s('M34 22 28 4 46 14ZM54 14 72 4 66 22Z', '#ffe08a') + s('M18 36C22 14 38 12 50 12S78 14 82 36C90 40 88 52 80 52 76 66 64 70 50 70S24 66 20 52C12 52 10 40 18 36Z', '#8d76d6') + s('M20 34C26 20 34 26 38 18 44 28 54 28 60 18 66 26 74 20 80 34', '#4b3a86') + eyes(38, 62, 44) + s('M40 56Q50 65 60 56Z', '#fff', 2.5) + cheeks(29, 71, 54) + s('M22 74H78V94H22Z', '#d8322f') + o(50, 74, 28, 7, '#fff3df') + s('M12 62 34 74M88 62 66 74', 'none', 5) + s('M30 86H70', 'none', 2.5).replace('stroke-width', 'stroke-dasharray="1 8" stroke-width'),
   iwa: s('M12 60H88V92H12Z', '#aeb6bd') + s('M20 30H80V62H20Z', '#c4cbd1') + s('M32 12H68V32H32Z', '#d8dde1') + s('M20 48H34M66 48H80M12 76H40M60 76H88M40 60V92M60 60V92M50 12V22', 'none', 2.5) + s('M28 14C30 4 44 8 50 4 56 8 70 4 72 14 66 20 60 14 50 18 40 14 34 20 28 14Z', '#7cc08c') + eyes(39, 61, 44, 5.5) + s('M42 56H58', 'none', 4) + s('M12 66 4 78M88 66 96 78', 'none', 6),
   buta: s('M22 26 16 6 38 16ZM78 26 84 6 62 16Z', '#f7a3b7') + o(50, 52, 40, 36, '#f9b6c6') + s('M39 22H61', 'none', 5) + eyes(32, 68, 46) + cheeks(22, 78, 58) + o(50, 60, 16, 11, '#f58fa8') + o(44, 60, 3, 4, K, 0) + o(56, 60, 3, 4, K, 0) + s('M42 76Q50 82 58 76', 'none', 3) + s('M28 84V94H38V88M72 84V94H62V88', '#f9b6c6') + coin(50, 12, 10),
+  sika: s('M30 26C20 22 16 12 18 4M24 16C18 16 12 12 10 8M70 26C80 22 84 12 82 4M76 16C82 16 88 12 90 8', 'none', 5) + s('M22 40C10 38 6 30 8 26 18 26 26 30 28 36ZM78 40C90 38 94 30 92 26 82 26 74 30 72 36Z', '#d59a5b') + s('M26 44C26 28 38 22 50 22S74 28 74 44C74 62 64 84 50 84S26 62 26 44Z', '#d59a5b') + s('M38 66C38 58 62 58 62 66 62 78 58 84 50 84S38 78 38 66Z', '#fff3df') + o(50, 66, 6, 4.500, K, 0) + eyes(36, 64, 48) + cheeks(30, 70, 60) + [[42, 32], [58, 32], [50, 38]].map(([x, y]) => o(x, y, 3, 2.500, '#fff', 0)).join('') + s('M44 75Q50 79 56 75', 'none', 2.500),
+  namazu: s('M10 58C10 38 28 28 50 28S90 38 90 58C90 70 80 80 66 82L78 94H56L50 86 44 94H22L34 82C20 80 10 70 10 58Z', '#6f86a8') + s('M24 62C34 72 66 72 76 62 74 78 62 82 50 82S26 78 24 62Z', '#dfe8f4') + s('M22 60C8 58 6 70 2 66M78 60C92 58 94 70 98 66M30 66C22 74 16 74 10 82M70 66C78 74 84 74 90 82', 'none', 3.500) + eyes(34, 66, 46) + cheeks(24, 76, 56) + s('M38 62Q50 70 62 62', 'none', 3.500) + s('M42 24 50 10 58 24Z', '#ffd23f'),
+  tengu: s('M8 40C2 58 8 74 20 80 18 66 22 56 30 52ZM92 40C98 58 92 74 80 80 82 66 78 56 70 52Z', '#4b5560') + s('M22 46C22 26 36 18 50 18S78 26 78 46 68 78 50 78 22 64 22 46Z', '#e2584a') + s('M34 60C40 54 60 54 66 60 68 78 58 92 50 94 42 92 32 78 34 60Z', '#fff') + s('M44 46C44 40 56 40 56 46L54 64C53 68 47 68 46 64Z', '#e2584a') + eyes(35, 65, 42) + s('M27 32 42 36M73 32 58 36', 'none', 5) + s('M38 18 40 4H60L62 18Z', '#2f3942') + s('M44 70Q50 74 56 70', 'none', 2.500),
+  kujira: s('M50 26C48 16 40 8 32 10M50 26C52 16 60 8 68 10M50 26V12', 'none', 4).replace(`stroke="${K}"`, 'stroke="#4aa3d8"') + s('M8 58C8 38 26 28 48 28S78 38 80 54C84 52 86 46 82 38 88 40 92 36 98 38 98 50 94 66 78 74 68 82 50 84 38 82 20 80 8 72 8 58Z', '#4f8fc9') + s('M10 64C24 72 50 74 74 70 64 82 46 84 36 82 22 80 12 74 10 64Z', '#eaf4fb') + s('M22 76V69M32 80V71M42 82V72M52 81V72', 'none', 2.500) + eyes(26, 50, 52) + cheeks(17, 60, 62) + s('M56 74C60 84 68 86 72 82 72 76 66 72 62 72Z', '#4f8fc9'),
+  tanuki: o(26, 24, 11, 11, '#9a6b43') + o(74, 24, 11, 11, '#9a6b43') + o(50, 50, 36, 31, '#b98452') + s('M18 48C24 38 40 38 46 50 42 62 26 64 18 48ZM82 48C76 38 60 38 54 50 58 62 74 64 82 48Z', '#5d4130', 2) + o(50, 64, 14, 10, '#fff3df') + o(50, 59, 5, 4, K, 0) + s('M43 68Q50 74 57 68', 'none', 2.500) + [[34, 50], [66, 50]].map(([x, y]) => o(x, y, 5, 6, '#fff', 0) + o(x, y, 3.500, 4.500, K, 0)).join('') + s('M34 14C44 2 60 2 70 10 62 12 58 18 50 20 44 20 38 18 34 14ZM50 6V20', '#7cc26a', 2.500) + s('M26 80C34 74 66 74 74 80V94H26Z', '#b98452') + o(50, 90, 15, 11, '#fff3df', 2.500),
 };
